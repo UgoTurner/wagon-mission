@@ -1,0 +1,19 @@
+{
+  "name": "wagon-mission",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Co-op 3D browser game: bring the wagon to the flag, together.",
+  "license": "ISC",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.5"
+  }
+}

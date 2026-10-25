@@ -1,0 +1,150 @@
+import * as THREE from 'three';
+import { setFurLight } from '../entities/character.js';
+
+// A full day lasts DAY_SECONDS; nights pass twice as fast so most of the play is in daylight.
+const DAY_SECONDS = 480;
+const NIGHT_SPEEDUP = 2;
+
+// Looks at three sun heights (sunDir.y): deep night, sunrise/sunset, full day.
+const KEYS = [
+  {
+    // Very dark on the ground (a torch is needed), while the sky itself stays bright with stars and aurora.
+    at: -0.15, zenith: '#040a1c', mid: '#0c1a3a', horizon: '#1b2c55', fog: '#020306',
+    light: '#8fa8ff', lightI: 0.16, hemiSky: '#1c2850', hemiGround: '#070907', hemiI: 0.17, env: 0.0,
+    day: [0.07, 0.08, 0.13], cloud: '#1b2438', cloudI: 0.3, glow: 1, fogNear: 8, fogFar: 70,
+  },
+  {
+    at: 0.04, zenith: '#3b5799', mid: '#d48e6c', horizon: '#ffb47a', fog: '#e4a582',
+    light: '#ff8a3d', lightI: 1.7, hemiSky: '#ffb98f', hemiGround: '#3e3a2a', hemiI: 0.8, env: 0.28,
+    day: [0.85, 0.63, 0.5], cloud: '#ffb08a', cloudI: 0.6, glow: 0.3, fogNear: 50, fogFar: 380,
+  },
+  {
+    at: 0.3, zenith: '#2f7fd8', mid: '#79b6ee', horizon: '#d4e9f7', fog: '#d4e9f7',
+    light: '#ffe4b8', lightI: 3.2, hemiSky: '#d8e8ff', hemiGround: '#5a6b30', hemiI: 1.25, env: 0.5,
+    day: [1, 1, 1], cloud: '#dfe9f5', cloudI: 0.75, glow: 0, fogNear: 60, fogFar: 450,
+  },
+].map((k) => ({
+  ...k,
+  ...Object.fromEntries(['zenith', 'mid', 'horizon', 'fog', 'light', 'hemiSky', 'hemiGround', 'cloud'].map((n) => [n, new THREE.Color(k[n])])),
+  day: new THREE.Color(...k.day),
+}));
+
+const COLOR_KEYS = ['zenith', 'mid', 'horizon', 'fog', 'light', 'hemiSky', 'hemiGround', 'cloud', 'day'];
+const NUM_KEYS = ['lightI', 'hemiI', 'env', 'cloudI', 'glow', 'fogNear', 'fogFar'];
+
+// Filled in place every frame (no per-frame allocations).
+const out = Object.fromEntries(COLOR_KEYS.map((n) => [n, new THREE.Color()]));
+function sample(h) {
+  const i = h <= KEYS[1].at ? 0 : 1;
+  const a = KEYS[i], b = KEYS[i + 1];
+  const k = THREE.MathUtils.smoothstep(h, a.at, b.at);
+  for (const n of COLOR_KEYS) out[n].lerpColors(a[n], b[n], k);
+  for (const n of NUM_KEYS) out[n] = THREE.MathUtils.lerp(a[n], b[n], k);
+  return out;
+}
+
+const POLLEN_DAY = new THREE.Color('#ffe08a'), POLLEN_NIGHT = new THREE.Color('#c6ff5e');
+
+// Moves the sun across the sky and re-lights everything for the time of day: sky, fog, sun/moonlight,
+// ambient, clouds, water, grass, fur, leaf glow; at night the pollen turns into fireflies and the mill
+// lantern comes on.
+export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, uniforms, pollen, butterflies, lantern }) {
+  let time = 0.36; // late morning
+  let nightGlow = 0;
+  let fast = false;
+  const lightDir = new THREE.Vector3();
+  const moonDir = new THREE.Vector3();
+  const furSun = new THREE.Color(), furSky = new THREE.Color(), furGround = new THREE.Color();
+  const skyU = sky.material.uniforms;
+
+  // Materials that glow a little by day (leaves, blossoms) dim at night.
+  const glowing = [];
+  const leaves = [];
+  let leafSmooth = true;
+  scene.traverse((o) => {
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) if (m.alphaToCoverage && !leaves.includes(m)) leaves.push(m);
+    for (const m of mats) if (m.emissive && m.emissive.getHex() !== 0 && m !== clouds.userData.material && !glowing.some((g) => g.m === m)) glowing.push({ m, base: m.emissiveIntensity });
+  });
+
+  addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement)) fast = true; });
+  addEventListener('keyup', (e) => { if (e.code === 'KeyT') fast = false; });
+
+  function update(dt) {
+    const night = sunDir.y < 0;
+    time = (time + (dt * (fast ? 40 : 1) * (night ? NIGHT_SPEEDUP : 1)) / DAY_SECONDS) % 1;
+
+    // Sun rises at 6:00 (time 0.25), peaks at noon, sets at 18:00, sweeping from east to west.
+    const angle = (time - 0.25) * Math.PI * 2;
+    const elevation = Math.asin(Math.sin(angle) * 0.9);
+    const azimuth = THREE.MathUtils.degToRad(215) + (time - 0.5) * Math.PI * 1.4;
+    sunDir.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth));
+    moonDir.copy(sunDir).negate();
+    const look = sample(sunDir.y);
+
+    // The key light is the sun by day and the moon by night; it never dips below a low angle so
+    // shadows stay sensible.
+    lightDir.copy(sunDir.y > -0.02 ? sunDir : moonDir);
+    lightDir.y = Math.max(lightDir.y, 0.25);
+    lightDir.normalize();
+
+    sun.color.copy(look.light);
+    sun.intensity = look.lightI;
+    hemi.color.copy(look.hemiSky);
+    hemi.groundColor.copy(look.hemiGround);
+    hemi.intensity = look.hemiI;
+    scene.environmentIntensity = look.env;
+    scene.fog.color.copy(look.fog);
+    scene.fog.near = look.fogNear;
+    scene.fog.far = look.fogFar;
+    skyU.uZenith.value.copy(look.zenith);
+    skyU.uMid.value.copy(look.mid);
+    skyU.uHorizon.value.copy(look.horizon);
+    skyU.uMoon.value.copy(moonDir);
+    skyU.uNight.value = look.glow;
+    nightGlow = look.glow;
+    skyU.uTime.value += dt;
+    uniforms.uDayLight.value.copy(look.day);
+
+    const cm = clouds.userData.material;
+    cm.emissive.copy(look.cloud);
+    cm.emissiveIntensity = look.cloudI;
+    cm.color.copy(look.day);
+
+    const ru = river.material.uniforms;
+    ru.uSun.value.copy(lightDir);
+    ru.uSky.value.copy(look.mid).lerp(look.horizon, 0.5);
+    ru.uSpecColor.value.copy(look.light).multiplyScalar(Math.min(1, look.lightI / 3.2) + 0.15);
+
+    setFurLight(lightDir, furSun.copy(look.light).multiplyScalar(look.lightI * 0.5), furSky.copy(look.hemiSky).multiplyScalar(look.hemiI * 0.6), furGround.copy(look.hemiGround).multiplyScalar(look.hemiI * 0.48));
+    const dayK = THREE.MathUtils.clamp(look.lightI / 3.2, 0, 1);
+    for (const g of glowing) g.m.emissiveIntensity = g.base * (0.12 + 0.88 * dayK);
+
+    pollen.material.uniforms.uGlow.value = look.glow;
+    pollen.material.uniforms.uColor.value.lerpColors(POLLEN_DAY, POLLEN_NIGHT, look.glow);
+    butterflies.group.visible = look.glow < 0.5;
+    lantern.intensity = look.glow * 14;
+    // Leaf edges use alpha-to-coverage by day (no shimmer); at night its partially covered edge pixels
+    // show up as bright outlines against the near-black leaves, so it is switched off (one recompile).
+    const smoothEdges = look.glow < 0.6;
+    if (smoothEdges !== leafSmooth) {
+      leafSmooth = smoothEdges;
+      for (const m of leaves) { m.alphaToCoverage = smoothEdges; m.needsUpdate = true; }
+    }
+    return lightDir;
+  }
+
+  return {
+    update,
+    get clock() {
+      const minutes = Math.floor(time * 24 * 60);
+      return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    },
+    get isNight() { return sunDir.y < 0; },
+    // 0 by day, 1 at full night (also 0.3 at sunrise/sunset).
+    get night() { return nightGlow; },
+    // 0..1 through the day (0.25 sunrise, 0.5 noon, 0.75 sunset).
+    get time() { return time; },
+    set time(v) { time = v; },
+  };
+}

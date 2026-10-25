@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wagon Mission</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rye&display=block" rel="stylesheet" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="loading"><h1 class="sign">Wagon Mission</h1><div class="wheel"></div><p>Loading the meadow…</p></div>
+  <div id="lobby">
+    <div id="lobbyChars"><div class="section">Choose your character</div><div id="lobbySkins" class="skins"></div></div>
+    <div class="panel">
+      <h1 class="sign">Wagon Mission</h1>
+      <p class="tagline" style="margin-top: 16px">Take the wagon north to the mountains, together.</p>
+      <label><span class="section">Your name</span><input id="lobbyName" maxlength="14" placeholder="Worker" autocomplete="off" spellcheck="false" /></label>
+      <div class="section"><span>Players</span><span id="lobbyCount"></span></div>
+      <ul id="lobbyPlayers"></ul>
+      <button id="lobbyPlay" type="button">Play</button>
+      <p class="note">Drag the worker to turn them round · Esc in game shows the controls</p>
+    </div>
+  </div>
+  <div id="overlay" class="hidden">
+    <div class="card">
+      <h1 class="sign">Wagon Mission</h1>
+      <div class="resume">Click to resume</div>
+      <p class="goal">Bring the wagon to the flag. The way leads north: follow <b>◆</b> on the compass.</p>
+      <div class="controls">
+        <section>
+          <h3>Move</h3>
+          <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>walk <small>(ZQSD too)</small></div>
+          <div><span class="keys"><kbd class="wide">Shift</kbd></span>run</div>
+          <div><span class="keys"><kbd class="wide">Mouse</kbd></span>look · wheel: zoom</div>
+          <div><span class="keys"><kbd>V</kbd></span>first / third person</div>
+        </section>
+        <section>
+          <h3>Wagon</h3>
+          <div><span class="keys"><kbd>F</kbd></span>grab or let go</div>
+          <div><span class="keys"><kbd>W</kbd><kbd>S</kbd></span>push · pull</div>
+          <div><span class="keys"><kbd>A</kbd><kbd>D</kbd></span>steer</div>
+          <div class="note">Tailgate to push, drawbar to pull</div>
+        </section>
+        <section>
+          <h3>Items</h3>
+          <div><span class="keys"><kbd>E</kbd></span>pick up · use · drop</div>
+          <div class="note">The hint at the bottom of the screen says what <kbd>E</kbd> will do.</div>
+        </section>
+        <section>
+          <h3>Team &amp; game</h3>
+          <div><span class="keys"><kbd class="wide">1 – 5</kbd></span>bot: auto · push · pull · wait · follow</div>
+          <div><span class="keys"><kbd>R</kbd></span>restart the level</div>
+          <div><span class="keys"><kbd>T</kbd></span>hold to speed up time</div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div id="grade"></div>
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+  <div id="botHud"></div>
+  <div id="clockHud"></div>
+  <div id="compass"><div class="marks"></div><div class="needle"></div></div>
+  <div id="milkHud"></div>
+  <div id="fireHud"></div>
+  <div id="goalHud"></div>
+  <div id="win"><h2>Wagon delivered!</h2><p>Time <b>0:00</b></p><p class="small">R: bring the wagon back to the farm and play again</p></div>
+  <div id="ropeHud"><span>Rope</span><div class="bar"><div class="fill"></div></div><b>35 m</b></div>
+  <div id="fps"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
