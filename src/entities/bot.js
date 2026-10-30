@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundHeight, surfaceHeight, WATER_LEVEL, PLAY_RADIUS } from '../world/geography.js';
+import { groundHeight, surfaceHeight, WATER_LEVEL, keepInPlay } from '../world/geography.js';
 import { nameTag } from '../ui/nametag.js';
 
 const WALK = 3.6;
@@ -24,6 +24,7 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
   character.root.add(tag);
 
   const pos = new THREE.Vector3(start.x, groundHeight(start.x, start.z), start.z);
+  const lastInPlay = { x: start.x, z: start.z };
   const vel = new THREE.Vector3();
   let facing = 0, grounded = true, stun = 0, lastVerticalSpeed = 0;
   let grip = null, letGo = 0, drive = 0;
@@ -61,7 +62,7 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     grip.drive = Math.abs(drive) < 0.05 ? 0 : drive;
     grip.steer = grip.kind === 'pull' && player.grip ? player.grip.steer : 0;
     grip.sprint = false;
-    const gp = wagon.gripPoint(grip.kind);
+    const gp = wagon.gripPoint(grip.kind, grip.slot);
     pos.x = THREE.MathUtils.damp(pos.x, gp.x, 14, dt);
     pos.z = THREE.MathUtils.damp(pos.z, gp.z, 14, dt);
     // On the bridge, up at deck level like the player (see wagon.standOn).
@@ -73,13 +74,16 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     const dir = Math.abs(v) > 0.05 ? Math.sign(v) : (Math.sign(grip.drive) || 1);
     character.root.position.copy(pos);
     character.root.rotation.y = facing;
-    character.update(dt, { speed: Math.max(Math.abs(v), tread), grounded: true, pose: grip.kind, effort: Math.abs(grip.drive), dir, hands: wagon.handPoints(grip.kind), floor });
+    character.update(dt, { speed: Math.max(Math.abs(v), tread), grounded: true, pose: grip.kind, effort: Math.abs(grip.drive), dir, hands: wagon.handPoints(grip.kind, grip.slot), floor });
   }
 
   const desired = new THREE.Vector3(), away = new THREE.Vector3(), side = new THREE.Vector3(), toTarget = new THREE.Vector3();
   function update(dt) {
     stun = Math.max(0, stun - dt);
-    const handle = wantedHandle();
+    const wanted = wantedHandle();
+    // Already holding it, or a free place on it to go to: otherwise it is as if none was wanted.
+    const handle = wanted && (grip?.kind === wanted || wagon.freeSlots(wanted).length) ? wanted : null;
+    const slot = handle && grip?.kind !== handle ? wagon.freeSlots(handle)[0] : grip?.slot;
 
     // Thrown off when the wagon goes into the river.
     if (grip && wagon.falling) { wagon.release(grip); grip = null; drive = 0; }
@@ -93,11 +97,11 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     // Where to go: the free handle, or a spot just behind and to the side of the player.
     let target, stopAt;
     if (handle && stun <= 0) {
-      const gp = wagon.gripPoint(handle);
+      const gp = wagon.gripPoint(handle, slot);
       target = new THREE.Vector3(gp.x, 0, gp.z);
       stopAt = 0;
       if (Math.hypot(pos.x - gp.x, pos.z - gp.z) < REACH && grounded && !wagon.falling) {
-        grip = wagon.grab(handle);
+        grip = wagon.grab(handle, slot);
         letGo = 0;
         updateGripped(dt);
         return;
@@ -160,8 +164,7 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
       const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), min = c.r + 0.35;
       if (d < min && d > 1e-4) { pos.x = c.x + (dx / d) * min; pos.z = c.z + (dz / d) * min; }
     }
-    const r = Math.hypot(pos.x, pos.z);
-    if (r > PLAY_RADIUS) { pos.x *= PLAY_RADIUS / r; pos.z *= PLAY_RADIUS / r; }
+    keepInPlay(pos, lastInPlay);
 
     const g = groundAt(pos.x, pos.z);
     pos.y += vel.y * dt;
@@ -176,7 +179,7 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     const horizontal = Math.hypot(vel.x, vel.z);
     if (horizontal > 0.3) turnTo(Math.atan2(vel.x, vel.z), dt, 12);
     // Waiting at the handle side: face the wagon.
-    else if (handle) turnTo(wagon.gripPoint(handle).yaw, dt, 6);
+    else if (handle) turnTo(wagon.gripPoint(handle, slot).yaw, dt, 6);
     character.root.position.copy(pos);
     character.root.rotation.y = facing;
     character.update(dt, { speed: horizontal, grounded, sprint: horizontal > WALK + 0.5, verticalSpeed: grounded ? lastVerticalSpeed : vel.y });
@@ -188,5 +191,11 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     if (id === 'wait') waitAt.copy(pos);
   }
 
-  return { update, command, position: pos, get grip() { return grip; }, get order() { return order; } };
+  function release() {
+    if (grip) wagon.release(grip);
+    grip = null;
+    drive = 0;
+  }
+
+  return { update, command, release, position: pos, get grip() { return grip; }, get order() { return order; } };
 }

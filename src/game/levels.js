@@ -36,16 +36,19 @@ export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, 
     bot.position.set(bx - Math.cos(s.yaw) * 0.8, heightAt(bx, bz), bz + Math.sin(s.yaw) * 0.8);
   }
 
+  // On a guest the host decides: finishes, restarts and the clock arrive through applySnapshot().
+  let remote = false;
   function update(dt) {
     splash.update(dt);
     // Into the river: a splash as it hits the water, then back to the start of the level.
     if (wagon.falling) {
       if (!splashed && wagon.fallTime > 0.3) { splashed = true; splash.burst(wagon.root.position.x, wagon.root.position.z); }
-      if (wagon.fallTime > 2.8) start(index, true);
-    }
+      if (!remote && wagon.fallTime > 2.8) start(index, true);
+    } else if (remote) splashed = false;
     const current = levels[index].goal;
     for (const l of levels) if (l.goal !== current) l.goal.update(dt, wagon.root.position);
     run.toGoal = current.update(dt, wagon.root.position);
+    if (remote) return;
     if (!run.started && Math.abs(wagon.state.v) > 0.05) run.started = true;
     if (run.started && !run.done) run.time += dt;
     if (!run.done && run.toGoal < current.arriveRadius) {
@@ -61,9 +64,21 @@ export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, 
     }
   }
 
+  const snapshot = () => ({ index, time: run.time, started: run.started, done: run.done, advanceIn: run.advanceIn });
+  function applySnapshot(s) {
+    // The flag reached on the host: same celebration here.
+    if (s.index === index && s.done && !run.done) {
+      levels[index].goal.burst();
+      cheerers.forEach((c) => c.cheer());
+    }
+    index = Math.max(0, Math.min(levels.length - 1, s.index));
+    Object.assign(run, { time: s.time, started: s.started, done: s.done, advanceIn: s.advanceIn });
+    show();
+  }
+
   show();
   const api = {
-    run, start, update,
+    run, start, update, snapshot, applySnapshot, setRemote: (on) => { remote = on; },
     get index() { return index; },
     get current() { return levels[index].goal; },
     get last() { return index === levels.length - 1; },

@@ -721,15 +721,18 @@ export const SKINS = [
   { id: 'lumberjack', name: 'Lumberjack', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
     colors: { skin: '#d9779c', root: '#cf6b93', tip: '#ffc4dc', ribbon: '#c8452f' } },
 ];
-// The women's versions: slimmer figure, no moustache but eyelashes and a triangle scarf, and dresses.
+// The women's versions: slimmer figure, no moustache but eyelashes and a triangle scarf; overalls,
+// western jeans and a shirt dress.
 SKINS.push(
   { ...SKINS[0], id: 'farmgirl', name: 'Farmgirl', body: 'f', face: { moustache: false, lashes: true },
-    outfit: { bottom: 'pinafore', scarf: '#d23b2f', hair: 'hairBraids' } },
+    outfit: { bottom: 'overalls', scarf: '#d23b2f', hair: 'hairBraids' } },
   { ...SKINS[1], id: 'cowgirl', name: 'Cowgirl', body: 'f', face: { moustache: false, lashes: true },
-    outfit: { ...SKINS[1].outfit, bottom: 'skirtDenim', scarf: '#f2b705', hair: 'hairLong' } },
+    outfit: { ...SKINS[1].outfit, bottom: 'jeansWestern', scarf: '#f2b705', hair: 'hairLong' } },
   { ...SKINS[2], id: 'lumberjill', name: 'Lumberjill', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[2].outfit, bottom: 'skirtPlaid', scarf: '#2f6b44', hair: 'hairPony' } },
 );
+// Lobby order alternates: each man followed by his female version.
+SKINS.splice(0, SKINS.length, ...[0, 3, 1, 4, 2, 5].map((i) => SKINS[i]));
 
 export function createCharacter(colors = DEFAULT_LOOK) {
   const root = new THREE.Group();
@@ -1297,14 +1300,31 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       parts.fur = fur.material;
 
     },
-    // Denim skirt with a fringed hem.
-    skirtDenim(keep) {
-      const hemY = buildSkirt(keep, new THREE.MeshStandardMaterial({ map: denimTexture('#4a73a6'), roughness: 0.85, side: THREE.DoubleSide }), denimLight);
+    // Cowgirl's western jeans: dark denim tucked into the santiags, a leather belt with a big oval
+    // silver buckle, and a suede fringe down the outer seam of each leg.
+    jeansWestern(keep) {
+      const denim = new THREE.MeshStandardMaterial({ map: denimTexture('#2f4f7f'), roughness: 0.85, side: THREE.DoubleSide });
+      const belt = new THREE.MeshStandardMaterial({ color: '#5e3219', roughness: 0.55 });
+      const silver = new THREE.MeshStandardMaterial({ color: '#d9dde2', metalness: 0.9, roughness: 0.25 });
+      const brass = new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.35 });
       const suede = new THREE.MeshStandardMaterial({ color: '#c9a06a', roughness: 0.9 });
-      for (const { x, z, a } of hemY.ring) {
-        const strand = keep(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.06, 0.004), suede));
-        strand.position.set(x, hemY.y - 0.028, z);
-        strand.rotation.y = a;
+      const legParts = buildTrousers(keep, denim, belt, 0.022);
+      const buckle = keep(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.012, 28), silver));
+      onSurface(buckle, 0, WAIST, 0.06);
+      buckle.scale.set(1.35, 1, 1);
+      const inset = keep(new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.006, 20), brass));
+      onSurface(inset, 0, WAIST, 0.068);
+      inset.scale.set(1.35, 1, 1);
+      // Strands sticking out of the seam and drooping, from the hip down to the boot.
+      for (const { side, hip, knee, radius } of legParts) {
+        for (const [parent, from, to, n] of [[hip, -0.03, -LEG + 0.02, 12], [knee, -0.04, -LEG + 0.14, 8]]) {
+          for (let i = 0; i < n; i++) {
+            const y = from + ((to - from) * i) / (n - 1);
+            const strand = keep(new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.012, 0.008), suede), parent);
+            strand.position.set(side * (radius(parent, y) + 0.02), y - 0.012, 0);
+            strand.rotation.z = -side * 0.55;
+          }
+        }
       }
     },
     // Flannel skirt (with the flannel shirt it reads as a shirt dress) and a leather belt.
@@ -1314,10 +1334,15 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       const buckle = keep(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.012), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.35 })));
       buckle.position.copy(at(0, WAIST + 0.025, 0.06));
     },
-    // Denim pinafore over the tank top: a skirt, a bib with a pocket, straps over the shoulders.
-    pinafore(keep, parts) {
+    // Denim overalls over the tank top: trousers tucked into the boots with a patch on one knee, a bib
+    // with a pocket, straps over the shoulders.
+    overalls(keep, parts) {
       const denim = new THREE.MeshStandardMaterial({ map: denimTexture('#4a73a6'), roughness: 0.85, side: THREE.DoubleSide });
-      buildSkirt(keep, denim, denimLight);
+      const legParts = buildTrousers(keep, denim, denimLight);
+      const knee = legParts.find((l) => l.side > 0).knee;
+      const kneePatch = keep(new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.008), new THREE.MeshStandardMaterial({ map: plaidTexture('#d23b2f'), roughness: 0.95 })), knee);
+      kneePatch.position.set(0, -0.01, 0.076);
+      kneePatch.rotation.z = 0.15;
       const bibTop = 0.7;
       keep(new THREE.Mesh(projected([[-0.42, WAIST], [0.42, WAIST], [0.36, bibTop], [-0.36, bibTop]], 0.045), denim));
       keep(new THREE.Mesh(projected([[-0.17, 0.62], [0.17, 0.62], [0.17, 0.54], [0, 0.52], [-0.17, 0.54]], 0.05), denimLight));
@@ -1528,8 +1553,30 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     return { y: hem, ring };
   }
 
+  // Long trousers for the figure being built: the shorts shell round the hips with a waistband, then
+  // a tube on each thigh and shin (so they bend at the knee) ending inside the boots. They sit just
+  // outside the leg fur and narrow enough at the bottom to fit every boot shaft.
+  const PANTS = { top: 0.078, knee: 0.07, kneeCap: 0.074, ankle: 0.066, end: -LEG + 0.1 };
+  function buildTrousers(keep, cloth, bandMat, bandR = 0.017) {
+    keep(new THREE.Mesh(buildShortsGeometry(), cloth));
+    const band = new THREE.CatmullRomCurve3(ring(WAIST, 0.036).map(([a, y]) => at(a, y, 0.036)), true);
+    keep(new THREE.Mesh(new THREE.TubeGeometry(band, 80, bandR, 8, true), bandMat));
+    return legs.map(({ hip, knee, side }) => {
+      const thigh = keep(new THREE.Mesh(new THREE.CylinderGeometry(PANTS.top, PANTS.knee, LEG + 0.02, 22, 1, true), cloth), hip);
+      thigh.position.y = (0.02 - LEG) / 2;
+      keep(new THREE.Mesh(new THREE.SphereGeometry(PANTS.kneeCap, 18, 14), cloth), knee);
+      const shin = keep(new THREE.Mesh(new THREE.CylinderGeometry(PANTS.knee, PANTS.ankle, -PANTS.end, 20, 1, true), cloth), knee);
+      shin.position.y = PANTS.end / 2;
+      // Cloth radius at height y on the thigh (parent hip) or the shin (parent knee).
+      const radius = (parent, y) => (parent === hip
+        ? PANTS.top + (PANTS.knee - PANTS.top) * ((0.02 - y) / (LEG + 0.02))
+        : PANTS.knee + (PANTS.ankle - PANTS.knee) * (y / PANTS.end));
+      return { side, hip, knee, radius };
+    });
+  }
+
   // Pieces shaped on the body exist once per figure.
-  const SHAPED = new Set(['torso', 'tank', 'shorts', 'western', 'flannel', 'skirtDenim', 'skirtPlaid', 'pinafore', 'scarf']);
+  const SHAPED = new Set(['torso', 'tank', 'shorts', 'western', 'flannel', 'jeansWestern', 'skirtPlaid', 'overalls', 'scarf']);
   const pieceKey = (name, body) => (SHAPED.has(name) ? `${name}@${body}` : name);
   const pieces = { 'torso@m': [torso], 'tank@m': farmerTop, 'shorts@m': shortsParts, rubber: farmerBoots, straw: [strawHat] };
   function piece(name, body) {
@@ -1859,8 +1906,8 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   return {
     root, update, height: 1.93 * SCALE,
     // Dress as another skin: fur colours, face and outfit (top, shorts, hat, boots; see SKINS).
-    // body: 'm' (the farmer's figure) or 'f'; outfit.bottom is 'shorts' (in outfit.shorts cloth) or a
-    // skirt; outfit.scarf: a scarf colour.
+    // body: 'm' (the farmer's figure) or 'f'; outfit.bottom is 'shorts' (in outfit.shorts cloth), a
+    // skirt or trousers; outfit.scarf: a scarf colour.
     setSkin({ colors: look, outfit, face, body = 'm' }) {
       moustache.visible = face?.moustache ?? true;
       for (const e of eyes) e.lashes.visible = !!face?.lashes;

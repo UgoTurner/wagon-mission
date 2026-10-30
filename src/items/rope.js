@@ -72,14 +72,13 @@ function createSash(mat) {
 
 // The rope item and its three uses: pick it up, tie it to the wagon (it pays out behind the farmer),
 // then pass it round a tree and walk away from the tree to haul the wagon towards it.
-export function createRope(scene, start, wagon, trees, character) {
+export function createRope(scene, start, wagon, trees, actors) {
   const mat = new THREE.MeshStandardMaterial({ map: ropeTexture(), roughness: 0.95 });
   const coil = createCoil(mat);
   coil.position.set(start.x, groundHeight(start.x, start.z), start.z);
   scene.add(coil);
   const { sash, strands } = createSash(mat);
   sash.visible = false;
-  character.attach(sash);
   let used = 0;
 
   // The rope itself: a chain of thin cylinders laid along the rope's path.
@@ -93,7 +92,10 @@ export function createRope(scene, start, wagon, trees, character) {
   scene.add(line);
 
   let state = 'ground';
+  let holder = null, wornOn = null;
   let front = true, tree = null, taken = 0;
+  // Set when limitFeet already took in the slack this frame (solo: same machine as pullFrom).
+  let slackTaken = false;
   // A: knot on the wagon, TA/TH: where the rope meets the trunk on the wagon's and the farmer's side, H: hands.
   const A = new THREE.Vector3(), TA = new THREE.Vector3(), TH = new THREE.Vector3(), H = new THREE.Vector3();
 
@@ -147,14 +149,18 @@ export function createRope(scene, start, wagon, trees, character) {
     return sash.localToWorld(S.set(Math.cos(a) * r, 0, Math.sin(a) * r * 0.76));
   }
   let lastHands = null, lastPull = 0;
+  const unwind = () => { state = 'tied'; tree = null; lastHands = null; };
+  const unwindToCarried = () => { state = 'carried'; tree = null; lastHands = null; };
 
-  // E key: returns true when the rope used the key press.
-  function interact(p) {
+  // E key: returns true when the rope used the key press. Only its holder can tie it or wind it.
+  function interact(actor, p) {
     if (state === 'ground') {
       if (flat(p, coil.position) > 1.3) return false;
       state = 'carried';
+      holder = actor;
       return true;
     }
+    if (holder !== actor) return false;
     if (state === 'carried') {
       const a = closestAnchor(p);
       if (a.d > TIE_REACH) return false;
@@ -172,15 +178,16 @@ export function createRope(scene, start, wagon, trees, character) {
       return true;
     }
     if (state === 'pulley') {
-      if (Math.hypot(p.x - tree.x, p.z - tree.z) - tree.r < TREE_REACH + 0.6) { state = 'tied'; tree = null; lastHands = null; return true; }
-      if (closestAnchor(p).d < TIE_REACH) { state = 'carried'; tree = null; lastHands = null; return true; }
+      if (Math.hypot(p.x - tree.x, p.z - tree.z) - tree.r < TREE_REACH + 0.6) { unwind(); return true; }
+      if (closestAnchor(p).d < TIE_REACH) { unwindToCarried(); return true; }
       return false;
     }
     return false;
   }
 
-  function hint(p) {
+  function hint(actor, p) {
     if (state === 'ground') return flat(p, coil.position) < 1.3 ? 'E: pick up the rope' : '';
+    if (holder !== actor) return '';
     if (state === 'carried') return closestAnchor(p).d < TIE_REACH ? 'E: tie the rope to the wagon' : '';
     if (state === 'tied') {
       if (closestAnchor(p).d < TIE_REACH * 0.8) return 'E: untie the rope';
@@ -190,9 +197,32 @@ export function createRope(scene, start, wagon, trees, character) {
     return '';
   }
 
-  // Called by the player while holding the rope (tied or round a tree). Moves the farmer back if the
-  // rope is stretched, sets the force on the wagon, and returns what the animation needs.
-  function constrain(feet, intent, sprint, power = 1) {
+  const holding = (actor) => (state === 'tied' || state === 'pulley') && holder === actor;
+
+  // Rope lengths are measured from the trunk surface; the turn round the trunk is ignored.
+  // Taking in slack as the farmer walks back: the rope stays taut, so hauling starts at once.
+  const MIN_P = 0.5;
+  function slack(feet, takeIn) {
+    const rad = trunkRadius(tree);
+    const c = Math.hypot(A.x - tree.x, A.z - tree.z) - rad;
+    const p = Math.hypot(feet.x - tree.x, feet.z - tree.z) - rad;
+    if (takeIn) taken = Math.min(taken, c + p / ADVANTAGE);
+    let maxP = Math.min(ADVANTAGE * (taken - c), MAX_LENGTH - c);
+    // Pinned against the trunk: the rope now holds the wagon where it is.
+    const pinned = maxP <= MIN_P;
+    if (pinned) maxP = MIN_P;
+    return { rad, p, maxP, pinned };
+  }
+  // How hard the farmer hauls: walking away from the tree.
+  function haulOf(feet, intent) {
+    if (!intent) return 0;
+    const away = new THREE.Vector2(feet.x - tree.x, feet.z - tree.z).normalize();
+    return Math.max(0, intent.x * away.x + intent.y * away.y);
+  }
+
+  // Run by the holder's own machine while holding the rope (tied or round a tree): moves the farmer
+  // back if the rope is stretched, and returns what the animation needs.
+  function limitFeet(feet, intent) {
     wagon.anchor(front, A);
     H.set(feet.x, feet.y + HAND_HEIGHT, feet.z);
     if (state === 'tied') {
@@ -205,32 +235,34 @@ export function createRope(scene, start, wagon, trees, character) {
       return { taut: d > MAX_LENGTH - 0.05, pull: 0, toward: Math.atan2(A.x - feet.x, A.z - feet.z) };
     }
     treePoints();
-    // Rope lengths are measured from the trunk surface; the turn round the trunk is ignored.
-    const rad = trunkRadius(tree);
-    const c = Math.hypot(A.x - tree.x, A.z - tree.z) - rad;
-    let p = Math.hypot(feet.x - tree.x, feet.z - tree.z) - rad;
-    // Taking in slack as the farmer walks back: the rope stays taut, so hauling starts at once.
-    taken = Math.min(taken, c + p / ADVANTAGE);
-    const minP = 0.5;
-    let maxP = Math.min(ADVANTAGE * (taken - c), MAX_LENGTH - c);
-    // Pinned against the trunk: the rope now holds the wagon where it is.
-    const pinned = maxP <= minP;
-    if (pinned) maxP = minP;
+    const { rad, p, maxP } = slack(feet, true);
+    slackTaken = true;
     if (p > maxP) {
       // Dragged straight towards the tree, staying on their own side of it.
       const k = (maxP + rad) / (p + rad);
       feet.x = tree.x + (feet.x - tree.x) * k;
       feet.z = tree.z + (feet.z - tree.z) * k;
-      p = maxP;
       H.set(feet.x, feet.y + HAND_HEIGHT, feet.z);
       treePoints();
     }
+    const hands = handsAt();
+    lastHands = hands;
+    return { taut: true, pull: haulOf(feet, intent), toward: Math.atan2(TH.x - feet.x, TH.z - feet.z), hands };
+  }
+
+  // Run by the machine that runs the wagon, from the holder's (already limited) pose: sets the rope's
+  // force and length limit on the wagon, and returns how hard the holder hauls.
+  function pullFrom(feet, intent, sprint, power = 1) {
+    if (state !== 'pulley') return 0;
+    wagon.anchor(front, A);
+    H.set(feet.x, feet.y + HAND_HEIGHT, feet.z);
+    treePoints();
+    const { rad, pinned } = slack(feet, !slackTaken);
     wagon.rope.front = front;
-    wagon.rope.limit = pinned ? { x: tree.x, z: tree.z, max: taken - minP / ADVANTAGE + rad } : null;
+    wagon.rope.limit = pinned ? { x: tree.x, z: tree.z, max: taken - MIN_P / ADVANTAGE + rad } : null;
 
     // Hauling: walking away from the tree pulls the wagon towards it, twice as hard, half as fast.
-    const away = new THREE.Vector2(feet.x - tree.x, feet.z - tree.z).normalize();
-    const pull = Math.max(0, intent.x * away.x + intent.y * away.y);
+    const pull = haulOf(feet, intent);
     if (pull > 0) {
       const toTree = new THREE.Vector2(TA.x - A.x, TA.z - A.z).normalize();
       const along = Math.max(0, wagon.velocity().dot(toTree));
@@ -238,25 +270,54 @@ export function createRope(scene, start, wagon, trees, character) {
       const f = PULL_FORCE * power * (sprint ? 1.25 : 1) * ADVANTAGE * pull * Math.max(0, 1 - along / speedCap);
       wagon.rope.force = { x: toTree.x * f, z: toTree.y * f };
     }
-    // Both hands on the rope in front of the chest, along the line to the tree.
-    const dir = new THREE.Vector3(TH.x - H.x, TH.y - H.y, TH.z - H.z).normalize();
-    const hands = [0.22, 0.42].map((k) => H.clone().addScaledVector(dir, k).add(new THREE.Vector3(0, 0.02, 0)));
-    lastHands = hands;
     lastPull = pull;
-    return { taut: true, pull, toward: Math.atan2(TH.x - feet.x, TH.z - feet.z), hands };
+    return pull;
   }
 
-  // Clear last frame's rope force before the player sets a new one.
+  // Both hands on the rope in front of the chest, along the line to the tree.
+  function handsAt() {
+    const dir = new THREE.Vector3(TH.x - H.x, TH.y - H.y, TH.z - H.z).normalize();
+    return [0.22, 0.42].map((k) => H.clone().addScaledVector(dir, k).add(new THREE.Vector3(0, 0.02, 0)));
+  }
+
+  // Clear last frame's rope force before the holder sets a new one.
   function beginFrame() {
     lastPull = 0;
+    lastHands = null;
+    slackTaken = false;
     // The wagon was teleported (level restart): the turn round the tree no longer matches, and keeping
     // it would drag the farmer to that tree and pin the wagon.
     if (wagon.rope.moved) {
       wagon.rope.moved = false;
-      if (state === 'pulley') { state = 'tied'; tree = null; lastHands = null; }
+      if (state === 'pulley') unwind();
     }
     wagon.rope.force = null;
     if (state !== 'pulley') wagon.rope.limit = null;
+  }
+
+  // The holder left: the rope comes off the wagon and lies coiled where they stood.
+  function releaseActor(id, p) {
+    if (state === 'ground' || holder !== id) return;
+    state = 'ground';
+    holder = null;
+    tree = null;
+    lastHands = null;
+    lastPull = 0;
+    coil.position.set(p.x, groundHeight(p.x, p.z), p.z);
+    wagon.rope.force = null;
+    wagon.rope.limit = null;
+    syncWorn();
+  }
+
+  // Worn on the holder's body; nothing worn when that actor is not registered (yet).
+  function syncWorn() {
+    const target = state !== 'ground' ? actors.get(holder) ?? null : null;
+    if (target !== wornOn) {
+      sash.removeFromParent();
+      wornOn = target;
+      if (target) target.character.attach(sash);
+    }
+    sash.visible = target !== null;
   }
 
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1), seg = new THREE.Vector3();
@@ -274,32 +335,37 @@ export function createRope(scene, start, wagon, trees, character) {
     }
   }
 
-  function update(feet) {
+  // Drawn from the holder's position: nothing in hand when that actor is not registered (yet).
+  function update() {
     coil.visible = state === 'ground';
     if (coil.visible) coil.position.y = groundHeight(coil.position.x, coil.position.z);
+    syncWorn();
+    const feet = wornOn?.position;
 
     nPts = 0;
-    if (state === 'tied') {
+    used = 0;
+    if (feet && state === 'tied') {
       wagon.anchor(front, A);
       H.set(feet.x, feet.y + HAND_HEIGHT, feet.z);
       // Paid-out rope lies slack along the ground, rising to the farmer's hip.
       addStretch(A, sashExit(), Math.max(0.2, flat(A, H) * 0.5), 60);
-    } else if (state === 'pulley') {
+    } else if (feet && state === 'pulley') {
       wagon.anchor(front, A);
       H.set(feet.x, feet.y + HAND_HEIGHT, feet.z);
       treePoints();
       addStretch(A, TA, 0.03, 50);
       addWrap();
       // Taut to the farmer's hands, then a slack loop back to the coil on the body.
-      const [near, far] = lastHands || [H, H];
+      const [near, far] = lastHands || handsAt();
       addStretch(TH, far, 0.02, 50);
       addStretch(far, near, 0, 2);
       addStretch(near, sashExit(), 0.18, 14);
     }
     // Rope paid out so far; the sash thins out strand by strand as it unwinds.
-    used = state === 'tied' ? Math.min(MAX_LENGTH, flat(A, H))
-      : state === 'pulley' ? Math.min(MAX_LENGTH, Math.hypot(A.x - tree.x, A.z - tree.z) + Math.hypot(H.x - tree.x, H.z - tree.z) - trunkRadius(tree)) : 0;
-    sash.visible = state !== 'ground';
+    if (feet) {
+      used = state === 'tied' ? Math.min(MAX_LENGTH, flat(A, H))
+        : state === 'pulley' ? Math.min(MAX_LENGTH, Math.hypot(A.x - tree.x, A.z - tree.z) + Math.hypot(H.x - tree.x, H.z - tree.z) - trunkRadius(tree)) : 0;
+    }
     const left = Math.max(1, Math.ceil(strands.length * (1 - used / MAX_LENGTH)));
     strands.forEach((st, i) => { st.visible = i < left; });
     line.count = Math.min(SEGMENTS, Math.max(0, nPts - 1));
@@ -313,12 +379,32 @@ export function createRope(scene, start, wagon, trees, character) {
     if (line.count) line.instanceMatrix.needsUpdate = true;
   }
 
+  const snapshot = () => ({
+    state, holder, front,
+    tree: tree ? trees.indexOf(tree) : null,
+    // JSON has no Infinity: null stands for "no slack taken in yet".
+    taken: Number.isFinite(taken) ? taken : null,
+    coil: { x: coil.position.x, z: coil.position.z },
+  });
+
+  function applySnapshot(s) {
+    state = s.state;
+    holder = s.state === 'ground' ? null : s.holder;
+    front = s.front;
+    tree = s.state === 'pulley' && s.tree !== null ? trees[s.tree] ?? null : null;
+    if (state === 'pulley' && !tree) state = 'tied';
+    taken = s.taken ?? Infinity;
+    if (state !== 'pulley') lastHands = null;
+    coil.position.set(s.coil.x, groundHeight(s.coil.x, s.coil.z), s.coil.z);
+    syncWorn();
+  }
+
   return {
-    interact, hint, constrain, beginFrame, update,
-    get holding() { return state === 'tied' || state === 'pulley'; },
+    interact, hint, holding, limitFeet, pullFrom, beginFrame, update, releaseActor, snapshot, applySnapshot,
+    get holder() { return holder; },
     get state() { return state; },
-    // Metres of rope still coiled on the farmer, or null when they do not have it.
-    get remaining() { return state === 'ground' ? null : Math.max(0, MAX_LENGTH - used); },
+    // Metres of rope still coiled on this actor, or null when they do not have it.
+    remaining: (actor) => (state === 'ground' || holder !== actor ? null : Math.max(0, MAX_LENGTH - used)),
     maxLength: MAX_LENGTH,
     // For helpers: is someone hauling on the rope right now, and is it tied to the front of the wagon.
     get hauling() { return state === 'pulley' && lastPull > 0; },

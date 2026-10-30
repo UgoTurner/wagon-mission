@@ -24,7 +24,7 @@ function createWedge() {
 
 // The wheel chock: pick it up with E, wedge it behind a wagon wheel with E so the wagon cannot roll
 // back, and take it back with E. The wagon can still be pushed forward off it.
-export function createChock(scene, start, wagon, character) {
+export function createChock(scene, start, wagon, actors) {
   const wedge = createWedge();
   scene.add(wedge);
   // Carried on the back, hung from a twine cord worn across the body (crossing the rope sash).
@@ -51,10 +51,11 @@ export function createChock(scene, start, wagon, character) {
   tie.position.set(0, 0.8, -0.33);
   worn.add(tie);
   worn.visible = false;
-  character.attach(worn);
 
   let state = 'ground';
+  let holder = null;
   let placed = null;
+  let wornOn = null;
   const spot = { x: start.x, z: start.z, yaw: 0.8 };
   const flat = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 
@@ -68,45 +69,93 @@ export function createChock(scene, start, wagon, character) {
     return best;
   }
 
+  function wedgeAt(wheel) {
+    Object.assign(spot, wagon.chockSpot(wheel));
+    placed = { x: spot.x, z: spot.z, wheel };
+    wagon.chocks.push(placed);
+    state = 'wedged';
+    holder = null;
+  }
+  function unwedge() {
+    if (placed) { wagon.chocks.splice(wagon.chocks.indexOf(placed), 1); placed = null; }
+  }
+  const dropAt = (p, yaw) => {
+    Object.assign(spot, { x: p.x + Math.sin(yaw) * 0.5, z: p.z + Math.cos(yaw) * 0.5, yaw });
+    state = 'ground';
+    holder = null;
+  };
+
   // E key, before the rope gets its turn: returns true when the chock used the key press.
-  function interact(p) {
+  function interact(actor, p) {
     if (state === 'carried') {
+      if (holder !== actor) return false;
       const wheel = nearestWheel(p);
       if (wheel < 0) return false;
-      Object.assign(spot, wagon.chockSpot(wheel));
-      placed = { x: spot.x, z: spot.z, wheel };
-      wagon.chocks.push(placed);
-      state = 'wedged';
+      wedgeAt(wheel);
       return true;
     }
     if (flat(p, spot) > PICK_REACH) return false;
-    if (placed) { wagon.chocks.splice(wagon.chocks.indexOf(placed), 1); placed = null; }
+    unwedge();
     state = 'carried';
+    holder = actor;
     return true;
   }
 
   // Drop it where the farmer stands (E with nothing else to do).
-  function drop(p) {
-    if (state !== 'carried') return false;
-    Object.assign(spot, { x: p.x + Math.sin(character.root.rotation.y) * 0.5, z: p.z + Math.cos(character.root.rotation.y) * 0.5, yaw: character.root.rotation.y });
-    state = 'ground';
+  function drop(actor, p) {
+    if (state !== 'carried' || holder !== actor) return false;
+    dropAt(p, actors.get(actor)?.getFacing() ?? 0);
     return true;
   }
 
-  function hint(p) {
-    if (state === 'carried') return nearestWheel(p) >= 0 ? 'E: wedge the chock behind the wheel' : '';
+  // The holder left: put it down where they stood.
+  function releaseActor(id, p) {
+    if (state === 'carried' && holder === id) dropAt(p, spot.yaw);
+  }
+
+  function hint(actor, p) {
+    if (state === 'carried') return holder === actor && nearestWheel(p) >= 0 ? 'E: wedge the chock behind the wheel' : '';
     if (flat(p, spot) < PICK_REACH) return state === 'wedged' ? 'E: take the chock back' : 'E: pick up the wheel chock';
     return '';
   }
 
+  // Worn on the holder's body; nothing worn when that actor is not registered (yet).
+  function syncWorn() {
+    const target = state === 'carried' ? actors.get(holder) ?? null : null;
+    if (target !== wornOn) {
+      worn.removeFromParent();
+      wornOn = target;
+      if (target) target.character.attach(worn);
+    }
+    worn.visible = target !== null;
+  }
+
   function update() {
+    syncWorn();
     wedge.visible = state !== 'carried';
-    worn.visible = state === 'carried';
     if (wedge.visible) {
       wedge.position.set(spot.x, groundHeight(spot.x, spot.z), spot.z);
       wedge.rotation.set(0, spot.yaw, 0);
     }
   }
 
-  return { interact, drop, hint, update, get carried() { return state === 'carried'; }, get wedged() { return state === 'wedged'; } };
+  const snapshot = () => ({ state, holder, x: spot.x, z: spot.z, yaw: spot.yaw, wheel: placed ? placed.wheel : -1 });
+
+  function applySnapshot(s) {
+    unwedge();
+    Object.assign(spot, { x: s.x, z: s.z, yaw: s.yaw });
+    state = s.state;
+    holder = s.state === 'carried' ? s.holder : null;
+    if (state === 'wedged') {
+      placed = { x: s.x, z: s.z, wheel: s.wheel };
+      wagon.chocks.push(placed);
+    }
+    syncWorn();
+  }
+
+  return {
+    interact, drop, hint, update, releaseActor, snapshot, applySnapshot,
+    carried: (actor) => state === 'carried' && holder === actor,
+    get wedged() { return state === 'wedged'; },
+  };
 }

@@ -105,8 +105,128 @@ function fbm(x, z, oct = 4) {
   return s / n;
 }
 
+// Level 4's way north: from the far bank a long stony valley cuts through the ring of hills, then
+// climbs to a col between two great peaks. The hills close in again just beyond the col, hiding the
+// world edge from up there.
+export const passX = (z) => 34 + 6 * Math.sin((z + 155) * 0.045);
+export const PASS = { rocksFrom: -164, rocksTo: -236, col: -245, end: -272 };
+export const PASS_HALF = 7;
+// Valley floor height along z: a gentle rise over the stones, then a long climb pushable by two
+// (about 14%), a dip just past the col.
+const PASS_FLOOR = [[-150, 3], [-162, 3.6], [-205, 7], [PASS.col, 12.5], [-262, 11.8], [-300, 14]];
+function passFloor(z) {
+  for (let i = 1; i < PASS_FLOOR.length; i++) {
+    const [z1, h1] = PASS_FLOOR[i - 1], [z2, h2] = PASS_FLOOR[i];
+    if (z >= z2) return h1 + ((z - z1) / (z2 - z1)) * (h2 - h1);
+  }
+  return PASS_FLOOR[PASS_FLOOR.length - 1][1];
+}
+// 1 on the valley floor, fading out up its sides, back towards the river and past the col.
+export function passAmount(x, z) {
+  if (z > -150 || z < PASS.end) return 0;
+  return (1 - smoothstep(PASS_HALF, PASS_HALF + 16, Math.abs(x - passX(z)))) * smoothstep(-150, -162, z) * smoothstep(PASS.end, -262, z);
+}
+// The stony stretch, along z.
+const rockyStretch = (z) => smoothstep(PASS.rocksFrom + 6, PASS.rocksFrom, z) * smoothstep(PASS.rocksTo - 8, PASS.rocksTo + 4, z);
+// How rough the ground is under a wheel, in [0, 1]: the stones slow the wagon down.
+export function roughness(x, z) {
+  return z > -150 ? 0 : passAmount(x, z) * rockyStretch(z);
+}
+const PEAKS = [{ x: -42, z: -262, h: 135, r: 88 }, { x: 112, z: -252, h: 115, r: 82 }];
+// Closeness to a peak in [0, 1] (1 at the summit), for the rock and snow colours.
+export function peakAmount(x, z) {
+  if (z > -150) return 0;
+  return Math.max(...PEAKS.map((p) => Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / p.r)));
+}
+// Bare stone in [0, 1]: the valley floor and the mountain flanks.
+export function rockyGround(x, z) {
+  if (z > -150) return 0;
+  return Math.max(passAmount(x, z) * (0.55 + 0.45 * rockyStretch(z)), smoothstep(0.25, 0.6, peakAmount(x, z)));
+}
+
+// Darkness in [0, 1]: rises along the valley from the start of the stones to the col, 0 outside the pass.
+export function gloomAt(x, z) {
+  return passAmount(x, z) * smoothstep(PASS.rocksFrom, PASS.col + 5, z);
+}
+
+// Inside the play area: the round valley, plus the way north to the col.
+export function inPlay(x, z) {
+  if (Math.hypot(x, z) <= PLAY_RADIUS) return true;
+  return z < -140 && z > PASS.end && Math.abs(x - passX(z)) < PASS_HALF + 10;
+}
+
+// Holds a walker inside the play area: sliding along the edge, else back to its last spot inside
+// (`last`, kept up to date here).
+export function keepInPlay(p, last) {
+  if (inPlay(p.x, p.z)) { last.x = p.x; last.z = p.z; return; }
+  if (inPlay(p.x, last.z)) p.z = last.z;
+  else if (inPlay(last.x, p.z)) p.x = last.x;
+  else { p.x = last.x; p.z = last.z; }
+}
+
+// Ground reshaped for the game over the natural terrain, set once before the world is built:
+// - pads { x, z, r, fade }: flat discs where a level ends, so the wagon parked there for the next
+//   level does not roll off on its own (it only holds still on slopes under 3%).
+// - ramps { from, to, profile: [[t, h]], half, fade }: the height along the line from -> to (t in
+//   metres from `from`) imposed across a band `half` wide, fading out over `fade` at the sides.
+// A ramp keeps well clear of the river; a pad only of the bank the river cuts (see onBank).
+let pads = [], ramps = [];
+export function shapeGround(shapes) {
+  pads = (shapes.pads ?? []).map((p) => ({ ...p, h: landHeight(p.x, p.z, riverDistance(p.x, p.z)) }));
+  ramps = (shapes.ramps ?? []).map((r) => {
+    const len = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z);
+    return { ...r, ux: (r.to.x - r.from.x) / len, uz: (r.to.z - r.from.z) / len };
+  });
+}
+const lerpProfile = (profile, t) => {
+  for (let i = 1; i < profile.length; i++) {
+    const [t1, h1] = profile[i - 1], [t2, h2] = profile[i];
+    if (t <= t2) return h1 + ((t - t1) / (t2 - t1)) * (h2 - h1);
+  }
+  return profile[profile.length - 1][1];
+};
+function withRamps(x, z, h, d) {
+  const nearRiver = smoothstep(10, 20, d);
+  for (const r of ramps) {
+    const dx = x - r.from.x, dz = z - r.from.z;
+    const t = dx * r.ux + dz * r.uz, l = Math.abs(dx * r.uz - dz * r.ux);
+    const [t0, t1] = [r.profile[0][0], r.profile[r.profile.length - 1][0]];
+    const w = (1 - smoothstep(r.half, r.half + r.fade, l)) * smoothstep(t0 - 4, t0, t) * (1 - smoothstep(t1, t1 + 4, t)) * nearRiver;
+    if (w > 0) h += (lerpProfile(r.profile, t) - h) * w;
+  }
+  return h;
+}
+function shaped(x, z, h, d) {
+  if (!pads.length && !ramps.length) return h;
+  const offBank = smoothstep(RIVER_HALF_WIDTH + 3.5, RIVER_HALF_WIDTH + 5, d);
+  h = withRamps(x, z, h, d);
+  for (const p of pads) {
+    const dist = Math.hypot(x - p.x, z - p.z);
+    if (dist >= p.r + p.fade) continue;
+    const w = offBank;
+    if (w <= 0) continue;
+    if (dist <= p.r) { h += (p.h - h) * w; continue; }
+    // Outside the flat disc only the deviation found at its edge, in this direction, fades out: blending
+    // the absolute difference would add slope·(r+fade)/fade on a slope.
+    const ex = p.x + ((x - p.x) / dist) * p.r, ez = p.z + ((z - p.z) / dist) * p.r;
+    const ed = riverDistance(ex, ez);
+    const dev = p.h - withRamps(ex, ez, landHeight(ex, ez, ed), ed);
+    h += dev * (1 - (dist - p.r) / p.fade) * w;
+  }
+  return h;
+}
+
 export function heightAt(x, z) {
   const d = riverDistance(x, z);
+  return onBank(shaped(x, z, landHeight(x, z, d), d), d);
+}
+// The river cuts its bed into the land.
+function onBank(h, d) {
+  const bank = smoothstep(RIVER_HALF_WIDTH * 0.5, RIVER_HALF_WIDTH + 3.5, d);
+  return -1.5 + (h + 1.5) * bank;
+}
+
+function landHeight(x, z, d) {
   let h = 2.5 + 9 * (fbm(x * 0.007, z * 0.007) * 0.5 + 0.5) + 1.2 * noise.noise(x * 0.04, z * 0.04);
   h *= smoothstep(4, 60, d);
   h += 0.9;
@@ -116,8 +236,16 @@ export function heightAt(x, z) {
   // Skipped inside the ring (factor 0): saves an fbm on every in-play lookup.
   if (r > 160) h += smoothstep(160, 280, r) * smoothstep(6, 30, d) * (30 + 25 * fbm(x * 0.01 + 7, z * 0.01));
 
-  const bank = smoothstep(RIVER_HALF_WIDTH * 0.5, RIVER_HALF_WIDTH + 3.5, d);
-  return -1.5 + (h + 1.5) * bank;
+  if (z < -160) {
+    const k = smoothstep(-160, -190, z) * smoothstep(6, 30, d);
+    for (const p of PEAKS) {
+      const t = Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / p.r);
+      if (t > 0) h += k * p.h * (t ** 1.7 + 0.12 * t * fbm(x * 0.03 + p.x, z * 0.03, 3));
+    }
+  }
+  const a = passAmount(x, z);
+  if (a > 0) h += (passFloor(z) + 0.1 * rockyStretch(z) * noise.noise(x * 0.35 + 11, z * 0.35) - h) * a;
+  return h;
 }
 
 export function noise2(x, z) {
@@ -129,7 +257,7 @@ export { smoothstep };
 // Clover patches in [0, 1]; shared by the terrain tint and the 3D clover so both line up.
 export function cloverAmount(x, z) {
   const n = noise.noise(x * 0.045 + 90.0, z * 0.045 - 40.0) * 0.75 + noise.noise(x * 0.14, z * 0.14 + 7.0) * 0.25;
-  return smoothstep(0.28, 0.48, n) * smoothstep(RIVER_HALF_WIDTH + 2, RIVER_HALF_WIDTH + 5, riverDistance(x, z));
+  return smoothstep(0.28, 0.48, n) * smoothstep(RIVER_HALF_WIDTH + 2, RIVER_HALF_WIDTH + 5, riverDistance(x, z)) * (1 - rockyGround(x, z));
 }
 
 // Height of the rendered terrain mesh (its triangles), which can differ from heightAt by a few

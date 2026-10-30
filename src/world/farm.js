@@ -337,13 +337,18 @@ export function createCart() {
       w.add(sp);
     }
     const spin = mergeByMaterial(w);
+    // Dark rubber band over the iron tyre, shown once a tyre is fitted.
+    const band = cast(new THREE.Mesh(new THREE.TorusGeometry(r + 0.012, 0.024, 6, 40), new THREE.MeshStandardMaterial({ color: '#1b1b1e', roughness: 0.95 })));
+    band.scale.z = 2.8;
+    band.visible = false;
+    spin.add(band);
     const mount = new THREE.Group();
     mount.rotation.y = x > 0 ? Math.PI / 2 : -Math.PI / 2;
     mount.position.set(x, r, z);
     mount.add(spin);
     parent.add(mount);
     // Spinning about the mount's z: the sign makes the wheel roll forward with positive travel.
-    wheels.push({ spin, r, sign: x > 0 ? 1 : -1, front: parent === frontAxle });
+    wheels.push({ spin, band, r, sign: x > 0 ? 1 : -1, front: parent === frontAxle });
   };
   const track = W / 2 + 0.12;
   const rearWheels = new THREE.Group();
@@ -377,7 +382,8 @@ export function createCart() {
   frontAxle.add(drawbar);
   addTo(drawbar, new THREE.CylinderGeometry(0.035, 0.045, barLen, 8), frameWood, 0, 0, barLen / 2, Math.PI / 2, 0, 0);
   for (const sd of [-1, 1]) addTo(drawbar, new THREE.BoxGeometry(0.03, 0.03, 0.7), iron, sd * 0.06, 0.0, 0.15, 0, sd * 0.12, 0);
-  addTo(drawbar, new THREE.CylinderGeometry(0.025, 0.025, 0.7, 8), frameWood, 0, 0, barLen, 0, 0, Math.PI / 2);
+  // Wide enough for two farmers pulling side by side.
+  addTo(drawbar, new THREE.CylinderGeometry(0.025, 0.025, 1.0, 8), frameWood, 0, 0, barLen, 0, 0, Math.PI / 2);
 
   // Load: a heap of hay, two sacks and a crate.
   const hay = new THREE.Group();

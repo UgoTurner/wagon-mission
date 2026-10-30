@@ -1,8 +1,10 @@
 // Start screen: the player picks a character and a name (kept in this browser for next time), sees
-// who is in the game, and presses Play. Only local for now; the player slots are where online
-// farmers will show up.
+// who is in the game, and presses Play, or hosts an online game (and shares its code) or joins one.
+import { normalizeCode } from '../net/protocol.js';
+import { MAX_PLAYERS } from '../net/session.js';
+
 const STORE = 'boulder.profile';
-const SLOTS = 4;
+const SLOTS = MAX_PLAYERS;
 
 function loadProfile(skins) {
   let saved = null;
@@ -38,13 +40,18 @@ function avatar(portrait, colors, badge) {
   return h('span', { className: 'avatar' }, disc, ...(badge ? [h('i', { style: { background: badge } })] : []));
 }
 
-// others: the other farmers in the game ({ name, colors, role }).
-export function createLobby({ skins, others, onChange, onPlay }) {
+// others: the other farmers in the game ({ name, colors, role }). onHost(profile) → Promise<{ code }>
+// and onJoin(code, profile) → Promise reject with a message the player can read.
+export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin }) {
   const el = document.getElementById('lobby');
   const nameInput = document.getElementById('lobbyName');
   const skinList = document.getElementById('lobbySkins');
   const playerList = document.getElementById('lobbyPlayers');
   const count = document.getElementById('lobbyCount');
+  const hostBtn = document.getElementById('lobbyHost'), joinBtn = document.getElementById('lobbyJoin');
+  const codeInput = document.getElementById('lobbyCode'), netMsg = document.getElementById('lobbyNetMsg');
+  const copyBtn = document.getElementById('lobbyCopy');
+  let online = false;
   const profile = loadProfile(skins);
   const shownName = () => profile.name.trim() || 'Worker';
 
@@ -67,7 +74,7 @@ export function createLobby({ skins, others, onChange, onPlay }) {
       const p = rows[i];
       return p
         ? h('li', {}, avatar(p.portrait, p.colors), h('b', { text: p.name }), h('em', { text: p.role }))
-        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: 'Free slot' }), h('em', { text: 'online play soon' }));
+        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: 'Free slot' }), h('em', { text: online ? 'waiting…' : 'host or join below' }));
     }));
     count.textContent = `${Math.min(rows.length, SLOTS)}/${SLOTS}`;
   }
@@ -81,12 +88,67 @@ export function createLobby({ skins, others, onChange, onPlay }) {
   }
 
   nameInput.addEventListener('input', () => { profile.name = nameInput.value.slice(0, 14); changed(false); });
+  const playBtn = document.getElementById('lobbyPlay');
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') play(); });
-  document.getElementById('lobbyPlay').addEventListener('click', play);
+  playBtn.addEventListener('click', play);
 
+  function say(text, kind = '') {
+    netMsg.className = kind;
+    netMsg.firstElementChild.replaceChildren(text);
+  }
+  // While connecting, Play waits too: playing solo now would leave a half-joined game behind.
+  let connecting = false;
+  function busy(on) {
+    connecting = on;
+    hostBtn.disabled = joinBtn.disabled = codeInput.disabled = playBtn.disabled = on;
+  }
+  // Online, the name others see is the one sent when connecting.
+  function goOnline() {
+    online = true;
+    nameInput.disabled = true;
+    renderPlayers();
+  }
+
+  hostBtn.addEventListener('click', async () => {
+    busy(true);
+    say('Opening a game…');
+    try {
+      const { code } = await onHost(current());
+      busy(false);
+      hostBtn.disabled = joinBtn.disabled = codeInput.disabled = true;
+      goOnline();
+      codeInput.value = '';
+      const b = h('b', { text: code });
+      say(h('span', {}, 'Code ', b, ' · share it, then Play'), 'hosting');
+      copyBtn.onclick = () => navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = 'Copied'; }, () => {});
+    } catch (e) {
+      busy(false);
+      say(e.message || 'Could not open a game', 'error');
+    }
+  });
+
+  async function join() {
+    const code = normalizeCode(codeInput.value);
+    if (!code) { say('No game with this code', 'error'); return; }
+    busy(true);
+    say(`Joining ${code}…`);
+    try {
+      await onJoin(code, current());
+      busy(false);
+      goOnline();
+      play();
+    } catch (e) {
+      busy(false);
+      say(e.message || 'Could not join', 'error');
+    }
+  }
+  joinBtn.addEventListener('click', join);
+  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+
+  const current = () => ({ name: shownName(), skin: skins.find((s) => s.id === profile.skin) });
   let open = true;
   function play() {
-    if (!open) return;
+    if (!open || connecting) return;
     open = false;
     el.classList.add('hidden');
     document.body.classList.remove('in-lobby');
@@ -101,5 +163,7 @@ export function createLobby({ skins, others, onChange, onPlay }) {
     get open() { return open; },
     // Portraits are rendered once the scene is ready (skin.portrait, others[i].portrait): redraw.
     refresh() { renderSkins(); renderPlayers(); },
+    // Replaces the other farmers listed (the roster online).
+    setPlayers(rows) { others = rows; renderPlayers(); },
   };
 }

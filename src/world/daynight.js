@@ -43,6 +43,9 @@ function sample(h) {
   return out;
 }
 
+// Sun height the gloom pulls the looks towards.
+const NIGHT_Y = -0.35;
+
 const POLLEN_DAY = new THREE.Color('#ffe08a'), POLLEN_NIGHT = new THREE.Color('#c6ff5e');
 
 // Moves the sun across the sky and re-lights everything for the time of day: sky, fog, sun/moonlight,
@@ -70,7 +73,8 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
   addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement)) fast = true; });
   addEventListener('keyup', (e) => { if (e.code === 'KeyT') fast = false; });
 
-  function update(dt) {
+  // gloom: 0..1 darkening of this client's view only; sun, moon and shadows follow the real time.
+  function update(dt, gloom = 0) {
     const night = sunDir.y < 0;
     time = (time + (dt * (fast ? 40 : 1) * (night ? NIGHT_SPEEDUP : 1)) / DAY_SECONDS) % 1;
 
@@ -80,7 +84,7 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     const azimuth = THREE.MathUtils.degToRad(215) + (time - 0.5) * Math.PI * 1.4;
     sunDir.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth));
     moonDir.copy(sunDir).negate();
-    const look = sample(sunDir.y);
+    const look = sample(Math.min(sunDir.y, THREE.MathUtils.lerp(sunDir.y, NIGHT_Y, gloom)));
 
     // The key light is the sun by day and the moon by night; it never dips below a low angle so
     // shadows stay sensible.

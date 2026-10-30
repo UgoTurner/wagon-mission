@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { heightAt, riverDistance, riverPath, riverWiden, rand, noise2, RIVER_HALF_WIDTH } from './geography.js';
 
-function rockGeometry(seed, detail = 2) {
+export function rockGeometry(seed, detail = 2) {
   const geo = new THREE.IcosahedronGeometry(1, detail);
   const p = geo.attributes.position;
   const v = new THREE.Vector3();

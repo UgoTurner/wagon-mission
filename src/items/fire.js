@@ -102,24 +102,29 @@ function createTorch(flameMap) {
   return g;
 }
 
-// Matches, branches and torches. Pick up the box of matches; by a branch on the ground, E uses a match to make a
-// torch, held in the right hand (no pushing or hauling then). E by the wagon sets it in a holder on the
-// front corner to free the hands, E again takes it back. A torch burns for three minutes.
-export function createFire({ scene, wagon, character, uniforms, matchesSpot, route, obstacles }) {
+// Matches, branches and torches. Pick up the box of matches (they go in the team bag); by a branch on the
+// ground, E uses a match to make a torch, held in the right hand (no pushing or hauling then), one per actor.
+// E by the wagon sets it in a holder on the front corner to free the hands, E again takes it back. A torch
+// burns for three minutes.
+export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, route, obstacles }) {
   const flameMap = flameTexture();
 
-  // Box of matches lying by the other items.
-  const box = new THREE.Group();
-  const boxBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.07), new THREE.MeshStandardMaterial({ color: '#c8352a', roughness: 0.7 }));
-  const label = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.036, 0.045), new THREE.MeshStandardMaterial({ color: '#f2d64b', roughness: 0.7 }));
-  box.add(boxBody, label);
-  box.position.set(matchesSpot.x, groundHeight(matchesSpot.x, matchesSpot.z) + 0.018, matchesSpot.z);
-  box.rotation.y = 0.7;
-  box.scale.setScalar(1.6);
-  scene.add(box);
-  let matches = 0, boxOnGround = true;
+  // Boxes of matches lying by the other items.
+  const boxes = [];
+  function addMatchBox(x, z, count = MATCHES) {
+    const obj = new THREE.Group();
+    const boxBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.07), new THREE.MeshStandardMaterial({ color: '#c8352a', roughness: 0.7 }));
+    const label = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.036, 0.045), new THREE.MeshStandardMaterial({ color: '#f2d64b', roughness: 0.7 }));
+    obj.add(boxBody, label);
+    obj.position.set(x, groundHeight(x, z) + 0.018, z);
+    obj.rotation.y = 0.7;
+    obj.scale.setScalar(1.6);
+    scene.add(obj);
+    const box = { id: boxes.length, obj, count, taken: false };
+    boxes.push(box);
+    return box;
+  }
 
-  // Branches scattered beside the level routes, alternating sides, clear of trees, rocks and water.
   const logs = [];
   const swarms = [];
   const glowMap = (() => {
@@ -136,6 +141,25 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
   })();
   let seed = 3;
   const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  function addBranch(x, z, swarm = false) {
+    const obj = createBranch(rng);
+    obj.position.set(x, groundHeight(x, z) + 0.01, z);
+    obj.rotation.y = logs.length * 1.7;
+    scene.add(obj);
+    const log = { id: logs.length, obj };
+    logs.push(log);
+    if (swarm) {
+      const sw = createSwarm(glowMap);
+      sw.position.copy(obj.position);
+      sw.userData.branch = obj;
+      scene.add(sw);
+      swarms.push(sw);
+    }
+    return log;
+  }
+
+  addMatchBox(matchesSpot.x, matchesSpot.z, MATCHES);
+  // Branches scattered beside the level routes, alternating sides, clear of trees, rocks and water.
   const total = route.reduce((s, seg) => s + seg.length, 0);
   for (let i = 0; i < BRANCHES; i++) {
     let d = ((i + 0.6) / BRANCHES) * total, seg = 0;
@@ -146,18 +170,7 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
       const side = (i % 2 ? 1 : -1) * (3 + tries * 0.8);
       const x = a.x + ux * d - uz * side, z = a.z + uz * d + ux * side;
       if (groundHeight(x, z) < WATER_LEVEL + 0.3 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1)) continue;
-      const log = createBranch(rng);
-      log.position.set(x, groundHeight(x, z) + 0.01, z);
-      log.rotation.y = i * 1.7;
-      scene.add(log);
-      logs.push(log);
-      if (i % SWARM_EVERY === 0) {
-        const swarm = createSwarm(glowMap);
-        swarm.position.copy(log.position);
-        swarm.userData.branch = log;
-        scene.add(swarm);
-        swarms.push(swarm);
-      }
+      addBranch(x, z, i % SWARM_EVERY === 0);
       break;
     }
   }
@@ -165,7 +178,9 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
   // Torch holder on the wagon's front left corner post (cart space).
   const mountLocal = new THREE.Vector3(-0.66, 1.4, 1.3);
   const torches = [];
-  let held = null;
+  let nextTorchId = 0;
+  // On a guest the host burns the torches down: their life arrives through applySnapshot().
+  let remote = false;
 
   // Two point lights shared by the torches (a fixed count avoids shader recompiles).
   const lights = [0, 1].map(() => {
@@ -174,9 +189,42 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
     return l;
   });
 
-  // Held torches live in the character's (scaled) body space.
-  const handSpot = character.torchSpot;
-  const inHand = (tr) => { handSpot.add(tr.obj); tr.obj.position.set(0, 0, 0); tr.obj.rotation.set(0, 0, 0); tr.obj.scale.setScalar(1 / 0.65); };
+  // Held torches live in their holder's (scaled) body space.
+  const inHand = (tr, spot) => { spot.add(tr.obj); tr.obj.position.set(0, 0, 0); tr.obj.rotation.set(0, 0, 0); tr.obj.scale.setScalar(1 / 0.65); };
+  // A held torch follows its holder; with no registered holder it is out of the scene.
+  const syncHand = (tr) => {
+    const spot = actors.get(tr.holder)?.character.torchSpot ?? null;
+    if (spot === tr.spot) return;
+    tr.spot = spot;
+    if (spot) inHand(tr, spot); else tr.obj.removeFromParent();
+  };
+  const mount = (tr) => {
+    tr.where = 'cart';
+    tr.holder = null;
+    tr.spot = null;
+    wagon.root.children[0].add(tr.obj);
+    tr.obj.position.copy(mountLocal);
+    tr.obj.rotation.set(0, 0, 0);
+    tr.obj.scale.setScalar(1);
+  };
+  const putInHand = (tr, actor) => { tr.where = 'hand'; tr.holder = actor; tr.spot = null; syncHand(tr); };
+  const putOnGround = (tr, x, z) => {
+    tr.where = 'ground';
+    tr.holder = null;
+    tr.spot = null;
+    tr.x = x;
+    tr.z = z;
+    scene.add(tr.obj);
+    tr.obj.position.set(x, groundHeight(x, z) - 0.1, z);
+    tr.obj.rotation.set((Math.random() - 0.5) * 0.15, 0, (Math.random() - 0.5) * 0.15);
+    tr.obj.scale.setScalar(1);
+  };
+  const newTorch = (id, life) => ({ id, obj: createTorch(flameMap), life, where: 'hand', holder: null, spot: null, x: 0, z: 0, pos: new THREE.Vector3(), power: 0, dist: 0, phase: Math.random() * 10 });
+  const disposeTorch = (tr) => {
+    tr.obj.removeFromParent();
+    // Each torch has its own geometries and materials (sprites share three's geometry and the flame map).
+    tr.obj.traverse((o) => { if (o.isMesh) o.geometry.dispose(); o.material?.dispose(); });
+  };
 
   const flat = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   // Torch on/off the wagon only from its sides, so it never clashes with the push and pull handles.
@@ -185,49 +233,40 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
     const across = dx * Math.cos(y) - dz * Math.sin(y), along = dx * Math.sin(y) + dz * Math.cos(y);
     return Math.abs(along) < 1.5 && Math.abs(across) > 0.6 && Math.abs(across) < CART_REACH + 0.6;
   };
-  const nearLog = (p) => logs.find((l) => l.visible && flat(p, l.position) < REACH);
+  const heldBy = (actor) => torches.find((t) => t.where === 'hand' && t.holder === actor);
+  const nearLog = (p) => logs.find((l) => l.obj.visible && flat(p, l.obj.position) < REACH);
+  const nearBox = (p) => boxes.find((b) => !b.taken && flat(p, b.obj.position) < REACH);
   const mounted = () => torches.find((t) => t.where === 'cart');
   // A torch planted in the ground within reach.
-  const planted = (p) => torches.find((t) => t.where === 'ground' && flat(p, t.obj.position) < REACH);
+  const planted = (p) => torches.find((t) => t.where === 'ground' && flat(p, t) < REACH);
 
-  function interact(p) {
+  function interact(actor, p) {
+    const held = heldBy(actor);
     // Torch in hand beside the wagon: it goes on the wagon; if one is already there, they swap.
     if (held && besideCart(p)) {
       const old = mounted();
-      held.where = 'cart';
-      wagon.root.children[0].add(held.obj);
-      held.obj.position.copy(mountLocal);
-      held.obj.rotation.set(0, 0, 0);
-      held.obj.scale.setScalar(1);
-      held = null;
-      if (old) {
-        old.where = 'hand';
-        inHand(old);
-        held = old;
-      }
+      mount(held);
+      if (old) putInHand(old, actor);
       return true;
     }
-    if (boxOnGround && flat(p, box.position) < REACH) {
-      boxOnGround = false;
-      box.visible = false;
-      matches = MATCHES;
+    const box = nearBox(p);
+    if (box) {
+      box.taken = true;
+      box.obj.visible = false;
+      bag.add('matches', box.count);
       return true;
     }
     const stuck = !held && planted(p);
     if (stuck) {
-      stuck.where = 'hand';
-      inHand(stuck);
-      held = stuck;
+      putInHand(stuck, actor);
       return true;
     }
-    const log = !held && matches > 0 && nearLog(p);
-    if (log) {
-      log.visible = false;
-      matches--;
-      const t = { obj: createTorch(flameMap), life: TORCH_LIFE, where: 'hand', pos: new THREE.Vector3(), power: 0, dist: 0, phase: Math.random() * 10 };
-      inHand(t);
+    const log = !held && bag.count('matches') > 0 && nearLog(p);
+    if (log && bag.take('matches', 1)) {
+      log.obj.visible = false;
+      const t = newTorch(nextTorchId++, TORCH_LIFE);
+      putInHand(t, actor);
       torches.push(t);
-      held = t;
       return true;
     }
     return false;
@@ -235,39 +274,74 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
 
   // E with nothing else to do: plant the torch in the ground just ahead, still burning, so the hands are
   // free again (to push, or because the wagon already has one).
-  function plant(p, facing) {
+  function plant(actor, p, facing) {
+    const held = heldBy(actor);
     if (!held) return false;
     const x = p.x + Math.sin(facing) * 0.6, z = p.z + Math.cos(facing) * 0.6;
     if (groundHeight(x, z) < WATER_LEVEL + 0.05) return false;
-    scene.add(held.obj);
-    held.obj.position.set(x, groundHeight(x, z) - 0.1, z);
-    held.obj.rotation.set((Math.random() - 0.5) * 0.15, 0, (Math.random() - 0.5) * 0.15);
-    held.obj.scale.setScalar(1);
-    held.where = 'ground';
-    held = null;
+    putOnGround(held, x, z);
     return true;
+  }
+
+  // The holder left: their torch stays burning where they stood.
+  function releaseActor(id, p) {
+    const held = heldBy(id);
+    if (held) putOnGround(held, p.x, p.z);
   }
 
   // Lowest priority for E: take the torch back off the wagon.
-  function takeBack(p) {
+  function takeBack(actor, p) {
     const t = mounted();
-    if (held || !t || !besideCart(p)) return false;
-    t.where = 'hand';
-    inHand(t);
-    held = t;
+    if (heldBy(actor) || !t || !besideCart(p)) return false;
+    putInHand(t, actor);
     return true;
   }
 
-  function hint(p) {
+  function hint(actor, p) {
+    const held = heldBy(actor);
     if (held && besideCart(p)) return mounted() ? 'E: swap with the torch on the wagon' : 'E: set the torch on the wagon';
-    if (boxOnGround && flat(p, box.position) < REACH) return 'E: pick up the matches';
+    if (nearBox(p)) return 'E: pick up the matches';
+    const matches = bag.count('matches');
     if (!held && nearLog(p)) return matches > 0 ? `E: light a torch (${matches} match${matches > 1 ? 'es' : ''} left)` : 'A branch: you need matches to light it';
     if (!held && planted(p)) return 'E: take the torch';
-    if (!held && mounted() && besideCart(p)) return 'E: take the torch';
     return '';
   }
+  // takeBack() comes late in the E chain, so its hint is asked separately.
+  const takeBackHint = (actor, p) => (!heldBy(actor) && mounted() && besideCart(p) ? 'E: take the torch' : '');
   // Shown when nothing else is on offer.
-  const idleHint = (p) => (held && !besideCart(p) ? 'E: plant the torch in the ground' : '');
+  const idleHint = (actor, p) => (heldBy(actor) && !besideCart(p) ? 'E: plant the torch in the ground' : '');
+
+  // Every burning torch in world space, for the wolves.
+  const world = new THREE.Vector3();
+  const lit = () => torches.filter((t) => t.where !== 'hand' || t.spot).map((t) => {
+    t.obj.getWorldPosition(world);
+    return { x: world.x, z: world.z, where: t.where };
+  });
+
+  const snapshot = () => ({
+    torches: torches.map((t) => ({ id: t.id, life: t.life, where: t.where, holder: t.holder, x: t.x, z: t.z })),
+    usedBranches: logs.filter((l) => !l.obj.visible).map((l) => l.id),
+    takenBoxes: boxes.filter((b) => b.taken).map((b) => b.id),
+  });
+
+  function applySnapshot(s) {
+    const ids = new Set(s.torches.map((t) => t.id));
+    for (let i = torches.length - 1; i >= 0; i--) {
+      if (!ids.has(torches[i].id)) { disposeTorch(torches[i]); torches.splice(i, 1); }
+    }
+    for (const d of s.torches) {
+      let tr = torches.find((t) => t.id === d.id);
+      if (!tr) { tr = newTorch(d.id, d.life); torches.push(tr); }
+      tr.life = d.life;
+      if (d.where === 'cart') { if (tr.where !== 'cart') mount(tr); }
+      // Planting picks a random tilt: only plant again when it moved, or the torch would jitter.
+      else if (d.where === 'ground') { if (tr.where !== 'ground' || tr.x !== d.x || tr.z !== d.z) putOnGround(tr, d.x, d.z); }
+      else putInHand(tr, d.holder);
+    }
+    nextTorchId = Math.max(nextTorchId, ...s.torches.map((t) => t.id + 1));
+    for (const l of logs) l.obj.visible = !s.usedBranches.includes(l.id);
+    for (const b of boxes) { b.taken = s.takenBoxes.includes(b.id); b.obj.visible = !b.taken; }
+  }
 
   const best = new THREE.Vector3(), glow = new THREE.Color();
   // night: 0 by day, 1 at full night.
@@ -286,21 +360,20 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
       pos.needsUpdate = true;
       sw.material.opacity = (0.7 + 0.3 * Math.sin(t * 3.1)) * night;
     }
-    for (let i = torches.length - 1; i >= 0; i--) {
+    for (let i = torches.length - 1; i >= 0 && !remote; i--) {
       const tr = torches[i];
       tr.life -= dt;
       if (tr.life <= 0) {
-        tr.obj.removeFromParent();
-        // Each torch has its own geometries and materials (sprites share three's geometry and the flame map).
-        tr.obj.traverse((o) => { if (o.isMesh) o.geometry.dispose(); o.material?.dispose(); });
+        disposeTorch(torches[i]);
         torches.splice(i, 1);
-        if (held === tr) held = null;
       }
     }
     // Flicker; the flame shrinks over the last half minute.
     // The two lights go to the torches nearest the player: those are the ones whose glow shows.
     let lit0 = null, lit1 = null;
     for (const tr of torches) {
+      syncHand(tr);
+      if (!tr.obj.parent) continue;
       const fade = Math.min(1, tr.life / 30);
       // A phase of its own: an index would shift, and the flicker jump, when another torch burns out.
       const flick = 0.85 + 0.1 * Math.sin(t * 17 + tr.phase * 3) + 0.08 * Math.sin(t * 31 + tr.phase);
@@ -327,10 +400,11 @@ export function createFire({ scene, wagon, character, uniforms, matchesSpot, rou
   }
 
   return {
-    interact, takeBack, plant, hint, idleHint, update,
-    get holding() { return !!held; },
-    get matches() { return boxOnGround ? null : matches; },
-    get heldLife() { return held ? held.life : null; },
-    get mountedLife() { const m = mounted(); return m ? m.life : null; },
+    interact, takeBack, plant, hint, takeBackHint, idleHint, update, releaseActor, snapshot, applySnapshot, lit, addBranch, addMatchBox,
+    setRemote: (on) => { remote = on; },
+    holding: (actor) => !!heldBy(actor),
+    heldLife: (actor) => heldBy(actor)?.life ?? null,
+    mountedLife: () => mounted()?.life ?? null,
+    get boxTaken() { return boxes.some((b) => b.taken); },
   };
 }
