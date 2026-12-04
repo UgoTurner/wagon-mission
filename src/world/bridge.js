@@ -350,7 +350,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     Object.assign(pl, { x: c.x, z: c.z, yaw: bridgeRot });
   }
 
-  // E with nothing else to do: put down whatever is in the hands (on dry ground or the deck only).
+  // G: put down whatever is in the hands (on dry ground or the deck only).
   function drop(actor, p, facing) {
     const held = heldOf(actor);
     if (!held || swings.has(actor)) return false;
@@ -372,17 +372,17 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   function hint(actor, p) {
     if (swings.has(actor)) return '';
     const held = heldOf(actor);
-    if (held && held !== 'axe') return nearSlot(p) ? 'E: lay the plank on the bridge' : 'Carrying a plank · E: put it down';
+    if (held && held !== 'axe') return nearSlot(p) ? 'E : poser la planche sur le pont' : '';
     if (held === 'axe') {
       const tree = nearTree(p);
-      if (tree) return `E: chop (${HITS - tree.hits} blow${HITS - tree.hits > 1 ? 's' : ''} to go)`;
-      if (nearPlank(p)) return 'E: put the axe down and pick up the plank';
+      if (tree) return `E : couper (encore ${HITS - tree.hits} coup${HITS - tree.hits > 1 ? 's' : ''})`;
+      if (nearPlank(p)) return 'E : poser la hache et prendre la planche';
       return '';
     }
-    if (handsTaken(actor) && (nearAxe(p) || nearPlank(p))) return 'Hands full: set the torch down first';
-    if (nearAxe(p)) return 'E: take the axe';
-    if (nearPlank(p)) return 'E: pick up the plank';
-    if (trees.some((t) => t.state === 'standing' && flat(p, t) < t.trunkR + 1.7)) return 'A slim tree: it could be felled with an axe';
+    if (handsTaken(actor) && (nearAxe(p) || nearPlank(p))) return 'Mains prises : pose d’abord la torche';
+    if (nearAxe(p)) return 'E : prendre la hache';
+    if (nearPlank(p)) return 'E : ramasser la planche';
+    if (trees.some((t) => t.state === 'standing' && flat(p, t) < t.trunkR + 1.7)) return 'Un arbre fin : une hache pourrait l’abattre';
     return '';
   }
 

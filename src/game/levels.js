@@ -3,8 +3,10 @@ import { createSplash } from '../fauna/fish.js';
 
 // Levels: each starts where the wagon stands at the previous finish. A level's flag only appears once
 // the level before is done. The clock starts when the wagon first moves.
-export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, cheerers }) {
+// levels: [{ def, goal, start }], def from src/levels; items: what the levels' enter() hooks act on.
+export function createLevels({ scene, levels, wagon, player, bot, items, cheerers, health, checkpoint, workshop }) {
   let index = 0;
+  checkpoint?.enter(index);
   const run = { time: 0, started: false, done: false, advanceIn: 0, toGoal: Infinity };
   // A big splash for a wagon going into the river.
   const splash = createSplash();
@@ -17,19 +19,26 @@ export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, 
   }
 
   function start(i, moveWagon) {
+    const restart = i === index;
+    // A new level brings the fallen back; restarting the same one does not (the wolves already got them).
+    if (!restart) health?.reviveAll();
+    checkpoint?.enter(i);
+    workshop?.reset();
     index = i;
     Object.assign(run, { time: 0, started: false, done: false, advanceIn: 0 });
     show();
     // Items are never taken away when a level ends: whatever was left behind (rope, chock, matches,
     // branches, milk) stays where it is, so the farmers can walk back for it. Only (re)starting the
-    // level an item belongs to puts it back: the milk on level 2's way, the bridge puzzle on level 3.
-    if (i === 1) milk.available = true;
-    if (i === 0) milk.available = false;
-    if (i === 2) bridge.reset();
+    // level an item belongs to puts it back (see each level's enter()).
+    items.milk?.restock(i);
+    levels[i].def.enter?.(items, { restart });
     splashed = false;
-    if (!moveWagon) return;
-    // Wagon to the level start; the farmers just behind it.
-    const s = levels[i].start;
+    if (moveWagon) toStart();
+  }
+
+  // Wagon to the level start; the farmers just behind it.
+  function toStart() {
+    const s = levels[index].start;
     wagon.teleport(s.x, s.z, s.yaw);
     const bx = s.x - Math.sin(s.yaw) * 2.6, bz = s.z - Math.cos(s.yaw) * 2.6;
     player.spawn(bx + Math.cos(s.yaw) * 0.8, bz - Math.sin(s.yaw) * 0.8, s.x, s.z, true);
@@ -40,10 +49,11 @@ export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, 
   let remote = false;
   function update(dt) {
     splash.update(dt);
-    // Into the river: a splash as it hits the water, then back to the start of the level.
+    // Into the river: a splash as it hits the water, then the wagon back to the start of the level.
+    // Nothing else is undone (items, bridge work, the clock): the route to do again is the price of the fall.
     if (wagon.falling) {
       if (!splashed && wagon.fallTime > 0.3) { splashed = true; splash.burst(wagon.root.position.x, wagon.root.position.z); }
-      if (!remote && wagon.fallTime > 2.8) start(index, true);
+      if (!remote && wagon.fallTime > 2.8) { splashed = false; toStart(); }
     } else if (remote) splashed = false;
     const current = levels[index].goal;
     for (const l of levels) if (l.goal !== current) l.goal.update(dt, wagon.root.position);
@@ -81,6 +91,7 @@ export function createLevels({ scene, levels, wagon, player, bot, milk, bridge, 
     run, start, update, snapshot, applySnapshot, setRemote: (on) => { remote = on; },
     get index() { return index; },
     get current() { return levels[index].goal; },
+    get def() { return levels[index].def; },
     get last() { return index === levels.length - 1; },
     get count() { return levels.length; },
   };

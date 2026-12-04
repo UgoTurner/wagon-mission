@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './geography.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const rng = mulberry32(2024);
 
@@ -270,13 +271,52 @@ function mergeByMaterial(root) {
   return out;
 }
 
-// Hay wagon: plank bed on a frame, ladder sides, spoked iron-tyred wheels, drawbar and a small load.
+// Faded barn-red paint over the plank grain, chipped along the edges and here and there in the middle.
+function paintTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#8a6a48';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#9b3b2a';
+    g.fillRect(0, 0, s, s);
+    // Brush strokes along the grain, lighter where the sun bleached it.
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(${rng() < 0.5 ? '70,20,12' : '205,120,95'},${0.08 + rng() * 0.12})`;
+      g.fillRect(0, rng() * s, s, 1 + rng() * 3);
+    }
+    // Chips: bare wood showing through, mostly along the top and bottom edges.
+    for (let i = 0; i < 46; i++) {
+      const edge = rng() < 0.7;
+      const y = edge ? (rng() < 0.5 ? rng() * 10 : s - rng() * 10) : rng() * s;
+      g.fillStyle = rng() < 0.6 ? '#8a6a48' : '#6e5136';
+      g.beginPath();
+      g.ellipse(rng() * s, y, 2 + rng() * 7, 1 + rng() * 2.5, (rng() - 0.5) * 0.4, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Grime settling into the grain.
+    for (let i = 0; i < 40; i++) {
+      g.strokeStyle = `rgba(40,20,10,${0.08 + rng() * 0.1})`;
+      g.lineWidth = 0.6;
+      const y = rng() * s;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(s, y + (rng() - 0.5) * 4);
+      g.stroke();
+    }
+  });
+}
+
+// Hay wagon: plank bed on a frame, painted ladder sides, spoked iron-tyred wheels, drawbar and a lashed load.
 export function createCart() {
   const m = getMaterials();
-  const plank = new THREE.MeshStandardMaterial({ map: plankTexture('#93704c'), roughness: 0.9 });
+  // A few tints so the planks do not all look cut from the same board.
+  const planks = ['#93704c', '#8a6744', '#9c7a54'].map((c) => new THREE.MeshStandardMaterial({ map: plankTexture(c), roughness: 0.9 }));
+  const plank = planks[0];
   const frameWood = new THREE.MeshStandardMaterial({ map: plankTexture('#6e4f33'), roughness: 0.9 });
+  const paint = new THREE.MeshStandardMaterial({ map: paintTexture(), roughness: 0.8 });
   const iron = new THREE.MeshStandardMaterial({ color: '#3b3836', metalness: 0.7, roughness: 0.55 });
+  const rimSteel = new THREE.MeshStandardMaterial({ color: '#a7a39c', metalness: 0.8, roughness: 0.4 });
   const burlap = new THREE.MeshStandardMaterial({ map: burlapTexture(), roughness: 1 });
+  const cord = new THREE.MeshStandardMaterial({ color: '#c4a065', roughness: 0.95 });
   const parts = new THREE.Group();
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
     const mesh = new THREE.Mesh(geo, mat);
@@ -285,33 +325,51 @@ export function createCart() {
     parts.add(mesh);
     return mesh;
   };
+  // Woodwork with softened edges: sharp boxes read as plastic.
+  const board = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(0.012, Math.min(w, h, d) * 0.3));
+  const rivetGeo = new THREE.CylinderGeometry(0.011, 0.013, 0.012, 8);
+  // A rivet head on a face whose outward normal is +x (side = 1) or -x, or +z / -z (alongZ).
+  const rivet = (x, y, z, side, alongZ = false) => add(rivetGeo, iron, x, y, z, alongZ ? side * Math.PI / 2 : 0, 0, alongZ ? 0 : -side * Math.PI / 2);
 
   const L = 2.7, W = 1.35, bedY = 0.78;
   const frontAxleZ = 0.95, rearAxleZ = -0.9, rFront = 0.4, rRear = 0.5;
 
   // Frame: two long sills and cross members.
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.09, 0.11, L + 0.1), frameWood, s * (W / 2 - 0.12), bedY - 0.08, 0);
-  for (const z of [-L / 2 + 0.05, -0.45, 0.45, L / 2 - 0.05]) add(new THREE.BoxGeometry(W - 0.1, 0.08, 0.08), frameWood, 0, bedY - 0.1, z);
+  for (const s of [-1, 1]) add(board(0.09, 0.11, L + 0.1), frameWood, s * (W / 2 - 0.12), bedY - 0.08, 0);
+  for (const z of [-L / 2 + 0.05, -0.45, 0.45, L / 2 - 0.05]) add(board(W - 0.1, 0.08, 0.08), frameWood, 0, bedY - 0.1, z);
 
-  // Floor planks with small gaps.
+  // Floor planks with small gaps, each a little different.
   const n = 6, pw = (W - 0.04) / n;
-  for (let i = 0; i < n; i++) add(new THREE.BoxGeometry(pw - 0.012, 0.045, L), plank, -W / 2 + 0.02 + pw * (i + 0.5), bedY, 0);
+  for (let i = 0; i < n; i++) add(board(pw - 0.012, 0.045, L), planks[Math.floor(rng() * planks.length)], -W / 2 + 0.02 + pw * (i + 0.5), bedY + (rng() - 0.5) * 0.006, 0);
 
-  // Ladder sides: posts, a top rail and a lower board.
+  // Ladder sides: posts, a top rail, a middle rail and a painted lower board, riveted where they cross.
+  const postZ = (i) => -L / 2 + 0.05 + (i * (L - 0.1)) / 6;
   for (const s of [-1, 1]) {
     const x = s * (W / 2 - 0.02);
-    for (let i = 0; i <= 6; i++) add(new THREE.BoxGeometry(0.05, 0.62, 0.05), frameWood, x, bedY + 0.31, -L / 2 + 0.05 + (i * (L - 0.1)) / 6);
-    add(new THREE.BoxGeometry(0.07, 0.06, L + 0.12), frameWood, x, bedY + 0.62, 0);
-    add(new THREE.BoxGeometry(0.035, 0.2, L), plank, x, bedY + 0.14, 0);
-    add(new THREE.BoxGeometry(0.035, 0.035, L), frameWood, x, bedY + 0.4, 0);
-    // Iron corner brackets.
-    for (const z of [-L / 2 + 0.05, L / 2 - 0.05]) add(new THREE.BoxGeometry(0.06, 0.18, 0.08), iron, x + s * 0.02, bedY + 0.08, z);
+    for (let i = 0; i <= 6; i++) {
+      add(board(0.05, 0.62, 0.05), frameWood, x, bedY + 0.31, postZ(i));
+      for (const y of [bedY + 0.08, bedY + 0.2, bedY + 0.4]) rivet(x + s * 0.028, y, postZ(i), s);
+    }
+    add(board(0.07, 0.06, L + 0.12), frameWood, x, bedY + 0.62, 0);
+    add(board(0.035, 0.2, L), paint, x, bedY + 0.14, 0);
+    add(board(0.035, 0.035, L), frameWood, x, bedY + 0.4, 0);
+    // Iron corner brackets, bolted through.
+    for (const z of [-L / 2 + 0.05, L / 2 - 0.05]) {
+      add(board(0.06, 0.18, 0.08), iron, x + s * 0.02, bedY + 0.08, z);
+      for (const y of [bedY + 0.03, bedY + 0.13]) rivet(x + s * 0.052, y, z, s);
+    }
+    // Stake pockets holding the posts to the sills.
+    for (let i = 1; i < 6; i += 2) add(board(0.03, 0.1, 0.08), iron, x + s * 0.03, bedY - 0.06, postZ(i));
   }
-  // Front board and tailgate.
+  // Front board and tailgate: painted, with iron straps.
   for (const z of [L / 2 - 0.02, -L / 2 + 0.02]) {
-    add(new THREE.BoxGeometry(W - 0.04, 0.22, 0.035), plank, 0, bedY + 0.14, z);
-    add(new THREE.BoxGeometry(W - 0.04, 0.2, 0.035), plank, 0, bedY + 0.38, z);
-    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.03, 0.5, 0.05), iron, s * 0.35, bedY + 0.26, z);
+    const out = Math.sign(z);
+    add(board(W - 0.04, 0.22, 0.035), paint, 0, bedY + 0.14, z);
+    add(board(W - 0.04, 0.2, 0.035), paint, 0, bedY + 0.38, z);
+    for (const s of [-1, 1]) {
+      add(board(0.03, 0.5, 0.05), iron, s * 0.35, bedY + 0.26, z);
+      for (const y of [bedY + 0.08, bedY + 0.26, bedY + 0.44]) rivet(s * 0.35, y, z + out * 0.028, out, true);
+    }
   }
 
   // Wheels with hub, spokes, felloe and iron tyre. Each wheel is its own mesh group so it can spin
@@ -320,21 +378,39 @@ export function createCart() {
   const wheel = (r, x, z, parent) => {
     const w = new THREE.Group();
     const felloe = new THREE.Mesh(new THREE.TorusGeometry(r - 0.035, 0.035, 8, 36), frameWood);
-    const tyre = new THREE.Mesh(new THREE.TorusGeometry(r - 0.005, 0.016, 6, 40), iron);
+    // Bright worn steel: a dark rim read as a rubber tyre already fitted.
+    const tyre = new THREE.Mesh(new THREE.TorusGeometry(r - 0.005, 0.016, 6, 40), rimSteel);
     tyre.scale.z = 2.6;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.2, 14), frameWood);
     hub.rotation.x = Math.PI / 2;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), iron);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.04, 12), iron);
     cap.rotation.x = Math.PI / 2;
     cap.position.z = 0.11;
-    w.add(felloe, tyre, hub, cap);
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 6), iron);
+    nut.rotation.x = Math.PI / 2;
+    nut.position.z = 0.14;
+    w.add(felloe, tyre, hub, cap, nut);
+    // Iron bands round the hub, either side of the spokes.
+    for (const z of [-0.075, 0.075]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(z > 0 ? 0.078 : 0.088, 0.012, 6, 20), iron);
+      ring.position.z = z;
+      w.add(ring);
+    }
     const spokes = 12;
     for (let i = 0; i < spokes; i++) {
-      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, r - 0.1, 6), frameWood);
+      // Thick at the hub, slim at the rim.
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, r - 0.1, 7), frameWood);
       const a = (i / spokes) * Math.PI * 2;
       sp.position.set(Math.cos(a) * (r / 2 + 0.01), Math.sin(a) * (r / 2 + 0.01), 0);
       sp.rotation.z = a - Math.PI / 2;
       w.add(sp);
+      // Where each spoke meets the felloe, a rivet through the tyre on both faces.
+      for (const z of [-0.036, 0.036]) {
+        const head = new THREE.Mesh(rivetGeo, iron);
+        head.rotation.x = Math.PI / 2;
+        head.position.set(Math.cos(a) * (r - 0.035), Math.sin(a) * (r - 0.035), z);
+        w.add(head);
+      }
     }
     const spin = mergeByMaterial(w);
     // Dark rubber band over the iron tyre, shown once a tyre is fitted.
@@ -385,21 +461,95 @@ export function createCart() {
   // Wide enough for two farmers pulling side by side.
   addTo(drawbar, new THREE.CylinderGeometry(0.025, 0.025, 1.0, 8), frameWood, 0, 0, barLen, 0, 0, Math.PI / 2);
 
-  // Load: a heap of hay, two sacks and a crate.
+  // Load: a heap of hay with stray stalks, lashed down with rope, two tied sacks and a slatted crate.
   const hay = new THREE.Group();
-  for (let i = 0; i < 6; i++) {
-    const blob = new THREE.Mesh(new THREE.SphereGeometry(0.42 + rng() * 0.15, 14, 10), m.side);
-    blob.scale.set(1.1, 0.45, 1.2);
-    blob.position.set((rng() - 0.5) * 0.6, bedY + 0.18 + rng() * 0.12, -0.75 + i * 0.22 + (rng() - 0.5) * 0.2);
-    hay.add(blob);
+  // Inside the sides and the tailgate, and behind the sacks and crate at the front.
+  const HAY_X = W / 2 - 0.06, HAY_BACK = -L / 2 + 0.07, HAY_FRONT = 0.5;
+  const SX = 1, SY = 0.6, SZ = 1.1;
+  const heap = [];
+  const blob = (r, x, y, z) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m.side);
+    b.scale.set(SX, SY, SZ);
+    // Clamped so no blob pokes through a board.
+    b.position.set(THREE.MathUtils.clamp(x, -HAY_X + r * SX, HAY_X - r * SX), y, THREE.MathUtils.clamp(z, HAY_BACK + r * SZ, HAY_FRONT - r * SZ));
+    hay.add(b);
+    heap.push(b);
+  };
+  // Two rows along the sides, then a ridge down the middle so the load mounds up.
+  for (let i = 0; i < 4; i++) {
+    for (const side of [-1, 1]) {
+      const r = 0.3 + rng() * 0.06;
+      blob(r, side * (HAY_X - r) * (0.75 + rng() * 0.25), bedY + 0.14 + rng() * 0.06, HAY_BACK + 0.35 + i * 0.4 + (rng() - 0.5) * 0.1);
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    const r = 0.3 + rng() * 0.05;
+    blob(r, (rng() - 0.5) * 0.1, bedY + 0.26 + rng() * 0.05, HAY_BACK + 0.5 + i * 0.45);
+  }
+  // Stalks poking out of the heap's surface, pointing roughly away from its middle.
+  const stalkGeo = new THREE.CylinderGeometry(0.003, 0.005, 0.14, 3).translate(0, 0.07, 0);
+  const stalkMats = [m.straw, new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 1 }), new THREE.MeshStandardMaterial({ color: '#efd890', roughness: 1 })];
+  const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+  const tip = new THREE.Vector3();
+  for (let placed = 0, tries = 0; placed < 60 && tries < 600; tries++) {
+    const b = heap[Math.floor(rng() * heap.length)];
+    const a = rng() * Math.PI * 2, e = 0.05 + rng() * 0.7;
+    dir.set(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
+    const r = b.geometry.parameters.radius;
+    const stalk = new THREE.Mesh(stalkGeo, stalkMats[placed % stalkMats.length]);
+    stalk.position.set(b.position.x + dir.x * r * SX * 0.85, b.position.y + dir.y * r * SY * 0.85, b.position.z + dir.z * r * SZ * 0.85);
+    // Leaning out from the heap, with a random droop.
+    dir.y += 0.1;
+    stalk.quaternion.setFromUnitVectors(up, dir.add(new THREE.Vector3((rng() - 0.5) * 0.6, 0, (rng() - 0.5) * 0.6)).normalize());
+    stalk.scale.y = 0.6 + rng() * 0.9;
+    // A stalk whose tip would come out through a board is not kept.
+    tip.copy(dir).multiplyScalar(0.14 * stalk.scale.y).add(stalk.position);
+    if (Math.abs(tip.x) > HAY_X || tip.z < HAY_BACK || tip.z > HAY_FRONT + 0.1) continue;
+    hay.add(stalk);
+    placed++;
   }
   parts.add(hay);
+  // Two ropes pressed over the hay, tied off on the middle rails.
+  for (const z of [-0.6, 0.05]) {
+    const lash = add(new THREE.TorusGeometry(W / 2 - 0.04, 0.013, 6, 28, Math.PI), cord, 0, bedY + 0.4, z);
+    lash.scale.y = 0.27;
+    for (const s of [-1, 1]) add(new THREE.TorusGeometry(0.035, 0.012, 6, 12), cord, s * (W / 2 - 0.02), bedY + 0.4, z, Math.PI / 2, 0, 0);
+  }
   for (const [x, z, ry] of [[0.32, 0.75, 0.3], [-0.05, 0.85, -0.4]]) {
     const sack = add(new THREE.SphereGeometry(0.22, 14, 10), burlap, x, bedY + 0.2, z, 0, ry, 0);
     sack.scale.set(1, 1.15, 0.8);
     add(new THREE.CylinderGeometry(0.05, 0.09, 0.12, 10), burlap, x, bedY + 0.45, z);
+    // The neck gathered and tied with twine, the cut end flared above it.
+    add(new THREE.TorusGeometry(0.052, 0.01, 6, 14), cord, x, bedY + 0.43, z, Math.PI / 2, 0, 0);
+    add(new THREE.CylinderGeometry(0.07, 0.045, 0.06, 10, 1, true), burlap, x, bedY + 0.53, z);
   }
-  add(new THREE.BoxGeometry(0.4, 0.32, 0.4), plank, -0.35, bedY + 0.18, 0.95, 0, 0.2, 0);
+  // Crate: corner posts and slats with gaps.
+  const crate = new THREE.Group();
+  for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const post = new THREE.Mesh(board(0.04, 0.32, 0.04), frameWood);
+    post.position.set(cx * 0.18, 0, cz * 0.18);
+    crate.add(post);
+  }
+  for (const y of [-0.1, 0.0, 0.1]) {
+    for (const [sx, sz, w, d] of [[0, -0.19, 0.38, 0.015], [0, 0.19, 0.38, 0.015], [-0.19, 0, 0.015, 0.38], [0.19, 0, 0.015, 0.38]]) {
+      const slat = new THREE.Mesh(board(w, 0.075, d), planks[Math.floor(rng() * planks.length)]);
+      slat.position.set(sx, y, sz);
+      crate.add(slat);
+    }
+  }
+  const lid = new THREE.Mesh(board(0.4, 0.02, 0.4), plank);
+  lid.position.y = 0.17;
+  crate.add(lid);
+  crate.position.set(-0.35, bedY + 0.18, 0.95);
+  crate.rotation.y = 0.2;
+  parts.add(crate);
+  // A bucket hung on the side rail between the wheels, clear of the torch at the front corner.
+  add(new THREE.TorusGeometry(0.03, 0.008, 6, 12), iron, W / 2 + 0.02, bedY + 0.57, 0.05, 0, Math.PI / 2, 0);
+  const bucket = createBucket();
+  bucket.scale.setScalar(0.75);
+  bucket.position.set(W / 2 + 0.17, bedY + 0.3, 0.05);
+  bucket.rotation.z = 0.06;
+  parts.add(bucket);
 
   const cart = mergeByMaterial(parts);
   cart.add(rearWheels, frontAxle);

@@ -1,6 +1,8 @@
+import { UPGRADES } from '../game/catalog.js';
+
 // Messages between the host and its guests. Everything received goes through validate(): a peer
 // could send anything.
-export const MSG = { HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', ROSTER: 'roster', POSE: 'pose', WORLD: 'world', PING: 'ping', ACT: 'act' };
+export const MSG = { HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', ROSTER: 'roster', POSE: 'pose', WORLD: 'world', PING: 'ping', ACT: 'act', VOTE: 'vote', CRAFT: 'craft' };
 
 // No 0/O, 1/I/L: codes are read out loud across the office.
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -34,14 +36,16 @@ const anim = (a) => obj(a) && num(a.speed) && typeof a.grounded === 'boolean' &&
   && ['torch', 'axe', 'carry'].every((k) => optional(a[k], bool));
 const grip = (g) => g === null || (obj(g) && (g.kind === 'push' || g.kind === 'pull') && (g.slot === 0 || g.slot === 1) && num(g.drive) && num(g.steer) && typeof g.sprint === 'boolean'
   && optional(g.power, (p) => num(p) && p >= 1 && p <= 2));
-const haul = (h) => obj(h) && num(h.x) && num(h.y) && bool(h.sprint) && num(h.power);
+const haul = (h) => obj(h) && num(h.x) && num(h.y) && bool(h.sprint) && num(h.power) && h.power >= 1 && h.power <= 2;
 const farmerPose = (m) => obj(m) && num(m.x) && num(m.y) && num(m.z) && num(m.facing) && anim(m.anim) && grip(m.grip)
   && optional(m.haul, haul);
 const wagon = (w) => obj(w) && ['x', 'z', 'yaw', 'v', 'steer', 'bar', 'mass'].every((k) => num(w[k]))
-  && optional(w.tyres, (t) => Array.isArray(t) && t.length === 4 && t.every(bool))
+  // An upgrade unknown here (a newer host) is skipped by the wagon, not a reason to drop the whole world.
+  && optional(w.upgrades, (u) => obj(u) && Object.entries(u).every(([id, n]) => Number.isInteger(n) && n >= 0 && (!Object.hasOwn(UPGRADES, id) || n <= UPGRADES[id].max)))
   && optional(w.jam, bool)
   && (w.fall === null || (obj(w.fall) && num(w.fall.t) && num(w.fall.side)));
 const health = (h) => obj(h) && Object.values(h).every((v) => num(v) && v >= 0 && v <= 100);
+export const MAX_WOLVES = 8;
 const wolf = (w) => obj(w) && num(w.x) && num(w.z) && num(w.yaw) && WOLF_STATES.includes(w.state);
 const levels = (l) => obj(l) && Number.isInteger(l.index) && num(l.time) && num(l.advanceIn) && typeof l.started === 'boolean' && typeof l.done === 'boolean';
 const player = (p) => obj(p) && str(p.id) && str(p.name, MAX_NAME) && str(p.skin) && typeof p.host === 'boolean';
@@ -53,10 +57,15 @@ const CHECKS = {
   [MSG.ROSTER]: (m) => Array.isArray(m.players) && m.players.every(player),
   [MSG.POSE]: farmerPose,
   [MSG.PING]: () => true,
-  [MSG.ACT]: (m) => num(m.x) && num(m.y) && num(m.z) && num(m.facing),
+  // A guest's R: yes to restarting the level.
+  [MSG.VOTE]: () => true,
+  // A guest's workshop: start crafting an upgrade, or stop.
+  [MSG.CRAFT]: (m) => (m.cancel === undefined ? Object.hasOwn(UPGRADES, m.upgrade) : m.cancel === true),
+  // key: 0 or absent for E, 1..5 for a bag key, 6 for G (put down the last thing picked up).
+  [MSG.ACT]: (m) => num(m.x) && num(m.y) && num(m.z) && num(m.facing) && optional(m.key, (k) => Number.isInteger(k) && k >= 0 && k <= 6),
   [MSG.WORLD]: (m) => num(m.t) && wagon(m.wagon) && levels(m.levels) && num(m.clock)
     && Array.isArray(m.farmers) && m.farmers.every((f) => str(f.id) && farmerPose(f))
-    && optional(m.items, obj) && optional(m.health, health) && optional(m.wolves, (w) => Array.isArray(w) && w.every(wolf)),
+    && optional(m.items, obj) && optional(m.health, health) && optional(m.wolves, (w) => Array.isArray(w) && w.length <= MAX_WOLVES && w.every(wolf)),
 };
 
 export function validate(msg) {

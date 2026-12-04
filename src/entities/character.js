@@ -715,20 +715,20 @@ const DEFAULT_LOOK = { skin: '#5e37a3', root: '#5b33a0', tip: '#b48cf2', ribbon:
 
 // The characters players can pick in the lobby. badge: the colour shown on the lobby card's band.
 export const SKINS = [
-  { id: 'farmer', name: 'Farmer', colors: DEFAULT_LOOK, badge: DEFAULT_LOOK.ribbon },
+  { id: 'farmer', name: 'Fermier', colors: DEFAULT_LOOK, badge: DEFAULT_LOOK.ribbon },
   { id: 'cowboy', name: 'Cowboy', outfit: { top: 'western', hat: 'cowboyHat', hatColor: '#ff2a2a', boots: 'santiags' }, badge: '#ff2a2a',
     colors: { skin: '#b0571f', root: '#a84f1a', tip: '#f4b56a', ribbon: '#c8452f' } },
-  { id: 'lumberjack', name: 'Lumberjack', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
+  { id: 'lumberjack', name: 'Bûcheron', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
     colors: { skin: '#d9779c', root: '#cf6b93', tip: '#ffc4dc', ribbon: '#c8452f' } },
 ];
 // The women's versions: slimmer figure, no moustache but eyelashes and a triangle scarf; overalls,
 // western jeans and a shirt dress.
 SKINS.push(
-  { ...SKINS[0], id: 'farmgirl', name: 'Farmgirl', body: 'f', face: { moustache: false, lashes: true },
+  { ...SKINS[0], id: 'farmgirl', name: 'Fermière', body: 'f', face: { moustache: false, lashes: true },
     outfit: { bottom: 'overalls', scarf: '#d23b2f', hair: 'hairBraids' } },
   { ...SKINS[1], id: 'cowgirl', name: 'Cowgirl', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[1].outfit, bottom: 'jeansWestern', scarf: '#f2b705', hair: 'hairLong' } },
-  { ...SKINS[2], id: 'lumberjill', name: 'Lumberjill', body: 'f', face: { moustache: false, lashes: true },
+  { ...SKINS[2], id: 'lumberjill', name: 'Bûcheronne', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[2].outfit, bottom: 'skirtPlaid', scarf: '#2f6b44', hair: 'hairPony' } },
 );
 // Lobby order alternates: each man followed by his female version.

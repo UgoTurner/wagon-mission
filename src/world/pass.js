@@ -21,7 +21,10 @@ export function createPassRocks() {
   const placeRock = (x, z, size, solid = true) => {
     s.set(size * (0.8 + rng() * 0.5), size * (0.6 + rng() * 0.5), size * (0.8 + rng() * 0.5));
     q.setFromAxisAngle(up, rng() * Math.PI * 2);
-    p.set(x, heightAt(x, z) - size * 0.2, z);
+    // On a slope it rests on the low side of its footprint, its uphill side bedded in the ground.
+    const r = size * 0.7;
+    const low = Math.min(heightAt(x, z), heightAt(x + r, z), heightAt(x - r, z), heightAt(x, z + r), heightAt(x, z - r));
+    p.set(x, low - size * 0.2, z);
     placed[Math.floor(rng() * geos.length)].push(m4.compose(p, q, s).clone());
     if (solid && size > 0.6) colliders.push({ x, z, r: size * 0.9 });
   };
@@ -43,12 +46,13 @@ export function createPassRocks() {
     const onLane = Math.abs(x - passLane(z)) < LANE_CLEAR;
     placeRock(x, z, onLane ? 0.12 + rng() * 0.15 : 0.15 + rng() * 0.4, false);
   }
-  // Scree and fallen blocks up the valley sides, all the way to the col.
-  for (let i = 0; i < 130; i++) {
-    const z = -158 - rng() * (PASS.col - 10 + 158);
+  // A few fallen blocks at the foot of the valley sides, all the way to the col: not up the steep walls,
+  // where they would hang on the slope.
+  for (let i = 0; i < 40; i++) {
+    const z = -158 - rng() * (-158 - (PASS.col - 10));
     const side = rng() < 0.5 ? -1 : 1;
-    const x = passX(z) + side * (PASS_HALF + 2 + rng() * 14);
-    placeRock(x, z, 0.8 + rng() * 2.4);
+    const x = passX(z) + side * (PASS_HALF + 2 + rng() * 6);
+    placeRock(x, z, 0.7 + rng() * 1.3);
   }
 
   geos.forEach((geo, i) => {

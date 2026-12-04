@@ -261,18 +261,23 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
       putInHand(stuck, actor);
       return true;
     }
-    const log = !held && bag.count('matches') > 0 && nearLog(p);
-    if (log && bag.take('matches', 1)) {
-      log.obj.visible = false;
-      const t = newTorch(nextTorchId++, TORCH_LIFE);
-      putInHand(t, actor);
-      torches.push(t);
-      return true;
-    }
     return false;
   }
 
-  // E with nothing else to do: plant the torch in the ground just ahead, still burning, so the hands are
+  // Bag key 1: strike a match on the branch at the farmer's feet.
+  const canLight = (actor, p) => !heldBy(actor) && bag.count('matches') > 0 && !!nearLog(p);
+
+  function light(actor, p) {
+    const log = canLight(actor, p) && nearLog(p);
+    if (!log || !bag.take('matches', 1)) return false;
+    log.obj.visible = false;
+    const t = newTorch(nextTorchId++, TORCH_LIFE);
+    putInHand(t, actor);
+    torches.push(t);
+    return true;
+  }
+
+  // G: plant the torch in the ground just ahead, still burning, so the hands are
   // free again (to push, or because the wagon already has one).
   function plant(actor, p, facing) {
     const held = heldBy(actor);
@@ -297,19 +302,23 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
     return true;
   }
 
+  // What E does with the torch in hand; interact() tries it before anything on the ground.
+  const handHint = (actor, p) => {
+    if (!heldBy(actor) || !besideCart(p)) return '';
+    return mounted() ? 'E : échanger avec la torche du chariot' : 'E : poser la torche sur le chariot';
+  };
   function hint(actor, p) {
-    const held = heldBy(actor);
-    if (held && besideCart(p)) return mounted() ? 'E: swap with the torch on the wagon' : 'E: set the torch on the wagon';
-    if (nearBox(p)) return 'E: pick up the matches';
-    const matches = bag.count('matches');
-    if (!held && nearLog(p)) return matches > 0 ? `E: light a torch (${matches} match${matches > 1 ? 'es' : ''} left)` : 'A branch: you need matches to light it';
-    if (!held && planted(p)) return 'E: take the torch';
+    if (nearBox(p)) return 'E : ramasser les allumettes';
+    if (!heldBy(actor) && planted(p)) return 'E : prendre la torche';
     return '';
   }
+  const lightHint = (actor, p) => {
+    if (heldBy(actor) || !nearLog(p)) return '';
+    const matches = bag.count('matches');
+    return matches > 0 ? `1 : allumer une torche (${matches} allumette${matches > 1 ? 's' : ''})` : 'Une branche : il faut des allumettes pour l’allumer';
+  };
   // takeBack() comes late in the E chain, so its hint is asked separately.
-  const takeBackHint = (actor, p) => (!heldBy(actor) && mounted() && besideCart(p) ? 'E: take the torch' : '');
-  // Shown when nothing else is on offer.
-  const idleHint = (actor, p) => (heldBy(actor) && !besideCart(p) ? 'E: plant the torch in the ground' : '');
+  const takeBackHint = (actor, p) => (!heldBy(actor) && mounted() && besideCart(p) ? 'E : prendre la torche' : '');
 
   // Every burning torch in world space, for the wolves.
   const world = new THREE.Vector3();
@@ -400,7 +409,8 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
   }
 
   return {
-    interact, takeBack, plant, hint, takeBackHint, idleHint, update, releaseActor, snapshot, applySnapshot, lit, addBranch, addMatchBox,
+    interact, light, canLight, takeBack, plant, hint, handHint, lightHint, takeBackHint, update, releaseActor, snapshot, applySnapshot, lit, addBranch, addMatchBox,
+    holders: () => torches.filter((t) => t.where === 'hand').map((t) => t.holder),
     setRemote: (on) => { remote = on; },
     holding: (actor) => !!heldBy(actor),
     heldLife: (actor) => heldBy(actor)?.life ?? null,

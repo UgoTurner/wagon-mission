@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { riverX, riverDistance, noise2, smoothstep, rockyGround, shapeGround, passX, PASS } from './geography.js';
+import { riverX, riverDistance, noise2, smoothstep, rockyGround, aridGround, shapeGround } from './geography.js';
 import { createTerrain } from './terrain.js';
 import { createGroundMap, createGrass } from './grass.js';
 import { createSky, createClouds } from './sky.js';
@@ -19,7 +19,7 @@ import { createButterflies } from '../fauna/butterflies.js';
 import { createFishJumps } from '../fauna/fish.js';
 
 // The static scenery and the ambient wildlife: everything that is not part of the game rules.
-export function createWorld({ renderer, scene, uniforms, sunDir }) {
+export function createWorld({ renderer, scene, uniforms, sunDir, placeFlags }) {
   const sky = createSky(sunDir, 2000);
   scene.add(sky);
 
@@ -40,23 +40,11 @@ export function createWorld({ renderer, scene, uniforms, sunDir }) {
   const crossing = bridgeLayout();
   const nearCrossing = (x, z) => crossing.blocks(x, z) || [...crossing.trees, crossing.stump].some((t) => Math.hypot(x - t.x, z - t.z) < 3);
 
-  // Each level's flag (center), its arch open towards `from`. The journey heads north (-z).
-  const climbDir = { x: (climbOak.x - millPos.x) / Math.hypot(climbOak.x - millPos.x, climbOak.z - millPos.z), z: (climbOak.z - millPos.z) / Math.hypot(climbOak.x - millPos.x, climbOak.z - millPos.z) };
-  const flagSpots = [
-    // Level 1: on the plateau beyond the big oak up the slope to the right of the mill.
-    { center: { x: climbOak.x + climbDir.x * 9, z: climbOak.z + climbDir.z * 9 }, from: climbOak },
-    // Level 2: north across the plateau, to its far edge above the river.
-    { center: crossing.toWorld(crossing.JETTY_END + 30, 6), from: null },
-    // Level 3: down to the river, over the bridge, to the north bank at the foot of the mountains.
-    { center: crossing.toWorld(-crossing.JETTY_END - 13, 0), from: crossing.toWorld(-crossing.JETTY_END, 0) },
-    // Level 4: the long stony valley north, then the climb to the col between the two great peaks.
-    { center: { x: passX(PASS.col), z: PASS.col }, from: { x: passX(PASS.col + 10), z: PASS.col + 10 } },
-  ];
-  flagSpots[1].from = flagSpots[0].center;
+  // Each level's flag: { center, from, fade } (see levels/index.js).
+  const flagSpots = placeFlags({ climbOak, millPos, crossing });
   shapeGround({
     // Big enough for the wagon, drawbar included, and the farmers just behind it.
-    // Fades per flag: level 3 is 13 m from the jetty end (short fade keeps the pad off it), level 2 sits at a steep plateau edge (long fade).
-    pads: flagSpots.map(({ center }, i) => ({ ...center, r: 4, fade: [12, 20, 8, 12][i] })),
+    pads: flagSpots.map(({ center, fade }) => ({ ...center, r: 4, fade })),
     // Level 1's climb gathers into one short step of 30% just below the oak: too steep to push up,
     // even by four with a sprint, without the rope over the oak as a pulley. Gentle below and above.
     ramps: [{
@@ -79,14 +67,14 @@ export function createWorld({ renderer, scene, uniforms, sunDir }) {
     const sparse = smoothstep(0.05, 0.3, noise2(x * 0.018 + 41.3, z * 0.018 - 7.9));
     const inPasture = pastureWeight(x, z);
     // Outside the pasture: 11% of the grass, down to 3% in the sparse patches.
-    return THREE.MathUtils.lerp(0.1125 - 0.0825 * sparse, 1, inPasture) * (1 - rockyGround(x, z));
+    return THREE.MathUtils.lerp(0.1125 - 0.0825 * sparse, 1, inPasture) * (1 - Math.max(rockyGround(x, z), aridGround(x, z)));
   };
   const groundMap = createGroundMap((x, z) => Math.hypot(x - millPos.x, z - millPos.z) < 3.6 || nearTree(x, z, 1.2) || crossing.blocks(x, z), grassDensity,
     { floatLinear: renderer.extensions.has('OES_texture_float_linear') });
   scene.add(parts.grassNear = createGrass(groundMap, uniforms, { count: 24000, patchSize: 50, fadeOut: [17, 23] }));
   scene.add(parts.grassFar = createGrass(groundMap, uniforms, { count: 16800, patchSize: 92, fadeIn: [17, 23], fadeOut: [32, 44], seed: 8, widen: 0.06 }));
   // A sixteenth as many flowers outside the pasture.
-  const flowers = createFlowers(isBlocked, uniforms, 1820, (x, z) => THREE.MathUtils.lerp(0.0625, 1, pastureWeight(x, z)));
+  const flowers = createFlowers(isBlocked, uniforms, 1820, (x, z) => THREE.MathUtils.lerp(0.0625, 1, pastureWeight(x, z)) * (1 - aridGround(x, z)));
   scene.add(parts.flowers = flowers.group);
   const rocks = createRocks(isBlocked);
   scene.add(rocks.group);

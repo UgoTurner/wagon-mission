@@ -1,6 +1,28 @@
 import * as THREE from 'three';
-import { heightAt, riverDistance, rand, RIVER_HALF_WIDTH } from '../world/geography.js';
+import { heightAt, riverDistance, rand, mulberry32, RIVER_HALF_WIDTH } from '../world/geography.js';
 import { SNOISE } from '../core/glsl.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+// Small parts sharing a material are baked into one geometry: each is a draw call per cow otherwise.
+// parts: [geometry, [x, y, z], [rx, ry, rz]?, [sx, sy, sz]?]
+const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), ee = new THREE.Euler(), vv = new THREE.Vector3(), ss = new THREE.Vector3();
+function baked(parts) {
+  return mergeGeometries(parts.map(([g, p, r = [0, 0, 0], sc = [1, 1, 1]]) => g.applyMatrix4(m4.compose(vv.set(...p), qq.setFromEuler(ee.set(...r)), ss.set(...sc)))));
+}
+// Cloven hoof, the same for every leg (y relative to the knee is set per leg): two toes split down the
+// front with a groove between them, and the dew claws behind, above the heel.
+let hoofGeo = null;
+function cloven(lowerLen) {
+  return hoofGeo ??= baked([
+    ...[-1, 1].flatMap((t) => [
+      [new THREE.CylinderGeometry(0.075, 0.09, 0.1, 12, 1, false, t > 0 ? 0 : Math.PI, Math.PI), [t * 0.007, -lowerLen - 0.03, 0], [0, Math.PI / 2, 0]],
+      [new THREE.SphereGeometry(0.016, 8, 6), [t * 0.03, -lowerLen + 0.025, -0.072], [0, 0, 0], [0.8, 1.1, 0.7]],
+    ]),
+    // Fills the split so the open halves cannot be seen into.
+    [new THREE.BoxGeometry(0.014, 0.1, 0.17), [0, -lowerLen - 0.03, 0]],
+  ]);
+}
+const lathe = (pts, segs) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
 
 // Spots are 3D noise evaluated in the cow's rest-pose space: continuous across body parts
 // and they don't swim when legs or neck move.
@@ -67,6 +89,8 @@ const BREEDS = [
 ];
 
 const STATE = { GRAZE: 0, WALK: 1, IDLE: 2 };
+const LEG_SEGS = 18;
+const TAIL_SWING = [0.12, 0.75, 0.9];
 // Collision probes: [distance ahead, radius] for the body centre and the head.
 const PROBES = [[0, 0.75], [0.85, 0.45]];
 
@@ -105,6 +129,14 @@ export class Cow {
     const white = new THREE.MeshStandardMaterial({ color: '#ebe5da', roughness: 0.85 });
     const dark = new THREE.MeshStandardMaterial({ color: breed.spot, roughness: 0.85 });
     const pink = new THREE.MeshStandardMaterial({ color: breed.nose, roughness: 0.6 });
+    // A cow's muzzle is always a little wet.
+    const wetPink = new THREE.MeshStandardMaterial({ color: breed.nose, roughness: 0.28 });
+    const leather = new THREE.MeshStandardMaterial({ color: '#5a3a22', roughness: 0.75 });
+    const bronze = new THREE.MeshStandardMaterial({ color: '#b8862b', metalness: 0.85, roughness: 0.35 });
+    const tagMat = new THREE.MeshStandardMaterial({ color: '#f2c81e', roughness: 0.5 });
+    // Cosmetic choices from their own seed: the shared rand() also lays out the world, and an extra
+    // draw here would shift everything after it.
+    const looks = mulberry32(Math.floor(this.root.position.x * 73 + this.root.position.z * 151));
     const hoofMat = new THREE.MeshStandardMaterial({ color: '#3a302a', roughness: 0.7 });
     const hornMat = new THREE.MeshStandardMaterial({ color: '#efe3c4', roughness: 0.5 });
     const eyeMat = new THREE.MeshStandardMaterial({ color: '#0d0a08', roughness: 0.15 });
@@ -145,6 +177,19 @@ export class Cow {
     const dewlap = mk(new THREE.SphereGeometry(0.18, 12, 10), white, neckTilt);
     dewlap.position.set(0, -0.2, 0.28);
     dewlap.scale.set(0.6, 1, 1.4);
+    // Most wear a leather collar with a bronze bell, like the Montbéliardes in the Jura.
+    if (looks() < 0.7) {
+      const CZ = 0.3;
+      mk(baked([
+        [new THREE.TorusGeometry(0.245, 0.022, 8, 30), [0, 0, CZ], [0, 0, 0], [0.93, 1.17, 1.3]],
+        [new THREE.BoxGeometry(0.05, 0.16, 0.03), [0, -0.36, CZ + 0.04]],
+        [new THREE.SphereGeometry(0.018, 8, 6), [0, -0.565, CZ + 0.06]],
+      ]), leather, neckTilt);
+      mk(baked([
+        [new THREE.BoxGeometry(0.06, 0.05, 0.05), [0, 0.29, CZ]],
+        [lathe([[0, 0.12], [0.035, 0.12], [0.05, 0.1], [0.058, 0.04], [0.075, 0], [0.07, -0.006], [0, -0.006]], 16), [0, -0.56, CZ + 0.06]],
+      ]), bronze, neckTilt);
+    }
 
     this.head = new THREE.Group();
     this.head.position.set(0, 0.02, 0.63);
@@ -160,7 +205,7 @@ export class Cow {
     this.jaw = new THREE.Group();
     this.jaw.position.set(0, -0.06, 0.22);
     this.head.add(this.jaw);
-    const muzzle = mk(new THREE.SphereGeometry(0.2, 16, 12), pink, this.jaw);
+    const muzzle = mk(new THREE.SphereGeometry(0.2, 16, 12), wetPink, this.jaw);
     muzzle.position.set(0, -0.04, 0.16);
     muzzle.scale.set(1.05, 0.8, 0.85);
     for (const s of [-1, 1]) {
@@ -179,6 +224,9 @@ export class Cow {
       const shine = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), shineMat);
       shine.position.set(s * 0.025, 0.025, 0.035);
       ball.add(shine);
+      // Heavy upper lid in the hide's colours: a sleepy, gentle look.
+      const lid = mk(new THREE.SphereGeometry(0.059, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), dark, eye);
+      lid.rotation.x = 0.5;
       this.eyes.push(eye);
 
       const earPivot = new THREE.Group();
@@ -192,6 +240,13 @@ export class Cow {
       inner.scale.set(1.3, 0.3, 0.55);
       inner.position.set(s * 0.14, 0.012, 0.02);
       this.ears.push({ pivot: earPivot, side: s, flick: 0 });
+      // The yellow ear tags every farm cow carries.
+      if (s > 0 || looks() < 0.5) {
+        mk(baked([
+          [new THREE.BoxGeometry(0.055, 0.065, 0.01), [s * 0.17, -0.055, 0.05], [0.1, 0, s * 0.15]],
+          [new THREE.CylinderGeometry(0.012, 0.012, 0.03, 8), [s * 0.17, -0.02, 0.05]],
+        ]), tagMat, earPivot);
+      }
 
       const horn = mk(new THREE.TorusGeometry(0.1, 0.028, 8, 12, Math.PI * 0.55), hornMat, this.head);
       horn.position.set(s * 0.12, 0.22, -0.1);
@@ -214,37 +269,45 @@ export class Cow {
       hip.position.set(d.x, -0.2, d.z);
       this.body.add(hip);
       const upperLen = 0.45, lowerLen = 0.38;
-      const upperGeo = new THREE.CylinderGeometry(d.front ? 0.15 : 0.18, 0.095, upperLen, 10);
+      const upperGeo = new THREE.CylinderGeometry(d.front ? 0.15 : 0.18, 0.086, upperLen, LEG_SEGS);
       upperGeo.translate(0, -upperLen / 2, 0);
       mk(upperGeo, hide, hip);
       const knee = new THREE.Group();
       knee.position.y = -upperLen;
       hip.add(knee);
-      const kneeCap = mk(new THREE.SphereGeometry(0.095, 10, 8), white, knee);
+      // The knee bulge is turned with the legs' own facets (LEG_SEGS, same angles as a cylinder): a
+      // sphere's facets crossed the cylinders' and the seam showed as a sawtooth ring.
+      const kneeCap = mk(lathe([[0.08, -0.07], [0.092, -0.035], [0.1, 0], [0.098, 0.035], [0.088, 0.07]], LEG_SEGS), hide, knee);
       kneeCap.scale.set(1, 1.1, 1);
-      const lowerGeo = new THREE.CylinderGeometry(0.08, 0.072, lowerLen, 10);
+      const lowerGeo = new THREE.CylinderGeometry(0.08, 0.072, lowerLen, LEG_SEGS);
       lowerGeo.translate(0, -lowerLen / 2, 0);
-      mk(lowerGeo, white, knee);
-      const hoof = mk(new THREE.CylinderGeometry(0.08, 0.095, 0.1, 10), hoofMat, knee);
-      hoof.position.y = -lowerLen - 0.03;
+      mk(lowerGeo, hide, knee);
+      mk(cloven(lowerLen), hoofMat, knee);
       this.legs.push({ hip, knee, ...d });
     }
 
     // Tail: three segments hanging from the rump, plus a tuft.
     this.tail = [];
     let parent = this.body;
+    // Rooted under a tailhead bump on top of the rump, tilted back enough to clear the rump below.
     const tailRoot = new THREE.Group();
-    tailRoot.position.set(0, 0.32, -1.0);
-    tailRoot.rotation.x = 0.25;
+    tailRoot.position.set(0, 0.38, -0.83);
+    tailRoot.rotation.x = 0.55;
     parent.add(tailRoot);
+    const tailHead = mk(new THREE.SphereGeometry(0.07, 12, 8), hide, this.body);
+    tailHead.position.set(0, 0.38, -0.79);
+    tailHead.scale.set(0.9, 0.75, 1.3);
     parent = tailRoot;
     for (let i = 0; i < 3; i++) {
       const seg = new THREE.Group();
       if (i > 0) seg.position.y = -0.26;
       parent.add(seg);
-      const g = new THREE.CylinderGeometry(0.03 - i * 0.006, 0.026 - i * 0.006, 0.27, 6);
+      const rTop = 0.03 - i * 0.006;
+      const g = new THREE.CylinderGeometry(rTop, 0.026 - i * 0.006, 0.27, 8);
       g.translate(0, -0.13, 0);
-      mk(g, i === 0 ? hide : white, seg);
+      // A ball at each joint keeps the tail closed when the segments bend apart.
+      const mat = i === 0 ? hide : white;
+      mk(i > 0 ? baked([[g, [0, 0, 0]], [new THREE.SphereGeometry(rTop, 8, 6), [0, 0, 0]]]) : g, mat, seg);
       this.tail.push(seg);
       parent = seg;
     }
@@ -452,7 +515,8 @@ export class Cow {
     this.swish = Math.max(0, this.swish - dt * 0.7);
     const sw = Math.sin(this.time * 7) * this.swish * 0.45 + Math.sin(this.time * 1.3) * 0.08;
     this.tail.forEach((seg, i) => {
-      seg.rotation.z = sw * (0.4 + i * 0.2) + Math.sin(this.time * 7 - i) * this.swish * 0.1;
+      // The root barely swings: the rump is round and would swallow it; the lower tail does the flicking.
+      seg.rotation.z = sw * TAIL_SWING[i] + Math.sin(this.time * 7 - i) * this.swish * 0.1 * (i > 0);
       seg.rotation.x = 0.05 * i + amp * 0.1;
     });
   }

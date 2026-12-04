@@ -43,17 +43,23 @@ test('validate', () => {
   assert.equal(validate({ type: MSG.WORLD, t: 1, wagon: { ...WAGON, x: NaN }, levels: LEVELS, clock: 0.3, farmers: [] }), false);
   assert.equal(validate({ type: MSG.WORLD, t: 1, wagon: WAGON, levels: { ...LEVELS, index: 1.5 }, clock: 0.3, farmers: [] }), false);
   assert.equal(validate({ type: MSG.ACT, x: 1, y: 0, z: 2, facing: 0.5 }), true);
+  assert.equal(validate({ type: MSG.VOTE }), true);
+  for (const [body, ok] of [[{ upgrade: 'tyre' }, true], [{ cancel: true }, true], [{ upgrade: 'roof' }, false], [{ upgrade: 3 }, false], [{ cancel: 1 }, false], [{}, false]]) {
+    assert.equal(validate({ type: MSG.CRAFT, ...body }), ok, `craft ${JSON.stringify(body)}`);
+  }
   assert.equal(validate({ type: MSG.ACT, x: '1', y: 0, z: 2, facing: 0.5 }), false);
+  for (const [key, ok] of [[3, true], [0, true], [6, true], [7, false], [1.5, false], ['1', false]]) assert.equal(validate({ type: MSG.ACT, x: 1, y: 0, z: 2, facing: 0.5, key }), ok, `key ${key}`);
   const world = { type: MSG.WORLD, t: 1, wagon: WAGON, levels: LEVELS, clock: 0.3, farmers: [] };
   assert.equal(validate({ ...world, items: {} }), true);
   for (const [jam, ok] of [[true, true], [false, true], [1, false]]) assert.equal(validate({ ...world, wagon: { ...WAGON, jam } }), ok, `jam ${jam}`);
-  for (const [tyres, ok] of [[[true, false, false, true], true], [[true, false, false], false], [[1, 0, 0, 0], false], ['yes', false]]) {
-    assert.equal(validate({ ...world, wagon: { ...WAGON, tyres } }), ok, `tyres ${JSON.stringify(tyres)}`);
+  for (const [upgrades, ok] of [[{ tyre: 0 }, true], [{ tyre: 4 }, true], [{}, true], [{ tyre: 5 }, false], [{ tyre: -1 }, false], [{ tyre: 1.5 }, false], [{ tyre: true }, false], [{ roof: 1 }, true], [[1], false], ['yes', false]]) {
+    assert.equal(validate({ ...world, wagon: { ...WAGON, upgrades } }), ok, `upgrades ${JSON.stringify(upgrades)}`);
   }
   assert.equal(validate({ ...world, health: { a: 120 } }), false);
   assert.equal(validate({ ...world, health: { a: 50 } }), true);
   assert.equal(validate({ ...world, wolves: [{ x: 1, z: 2, yaw: 0, state: 'dance' }] }), false);
   assert.equal(validate({ ...world, wolves: [{ x: 1, z: 2, yaw: 0, state: 'lunge' }] }), true);
+  assert.equal(validate({ ...world, wolves: Array(9).fill({ x: 1, z: 2, yaw: 0, state: 'prowl' }) }), false);
   const pose = { type: MSG.POSE, x: 1, y: 0, z: 2, facing: 0, anim, grip: null };
   assert.equal(validate({ ...pose, anim: { ...anim, torch: true } }), true);
   assert.equal(validate({ ...pose, anim: { ...anim, axe: 1 } }), false);
@@ -62,4 +68,6 @@ test('validate', () => {
   assert.equal(validate({ ...pose, grip: { ...push, power: 1.5 } }), true);
   assert.equal(validate({ ...pose, haul: { x: 1, y: 0, sprint: false, power: 1 } }), true);
   assert.equal(validate({ ...pose, haul: { x: 1, y: 0, sprint: 0, power: 1 } }), false);
+  assert.equal(validate({ ...pose, haul: { x: 1, y: 0, sprint: false, power: 3 } }), false);
+  assert.equal(validate({ ...pose, haul: { x: 1, y: 0, sprint: false, power: 0.5 } }), false);
 });

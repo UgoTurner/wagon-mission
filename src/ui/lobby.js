@@ -53,7 +53,7 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin })
   const copyBtn = document.getElementById('lobbyCopy');
   let online = false;
   const profile = loadProfile(skins);
-  const shownName = () => profile.name.trim() || 'Worker';
+  const shownName = () => profile.name.trim() || 'Fermier';
 
   nameInput.value = profile.name;
   document.body.classList.add('in-lobby');
@@ -69,12 +69,12 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin })
 
   function renderPlayers() {
     const you = skins.find((s) => s.id === profile.skin);
-    const rows = [{ name: shownName(), colors: you.colors, portrait: you.portrait, role: 'You' }, ...others];
+    const rows = [{ name: shownName(), colors: you.colors, portrait: you.portrait, role: 'Toi' }, ...others];
     playerList.replaceChildren(...Array.from({ length: SLOTS }, (_, i) => {
       const p = rows[i];
       return p
         ? h('li', {}, avatar(p.portrait, p.colors), h('b', { text: p.name }), h('em', { text: p.role }))
-        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: 'Free slot' }), h('em', { text: online ? 'waiting…' : 'host or join below' }));
+        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: 'Place libre' }), h('em', { text: online ? 'en attente…' : 'héberge ou rejoins' }));
     }));
     count.textContent = `${Math.min(rows.length, SLOTS)}/${SLOTS}`;
   }
@@ -111,7 +111,7 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin })
 
   hostBtn.addEventListener('click', async () => {
     busy(true);
-    say('Opening a game…');
+    say('Ouverture d’une partie…');
     try {
       const { code } = await onHost(current());
       busy(false);
@@ -119,19 +119,19 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin })
       goOnline();
       codeInput.value = '';
       const b = h('b', { text: code });
-      say(h('span', {}, 'Code ', b, ' · share it, then Play'), 'hosting');
-      copyBtn.onclick = () => navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = 'Copied'; }, () => {});
+      say(h('span', {}, 'Code ', b, ' · partage-le, puis Jouer'), 'hosting');
+      copyBtn.onclick = () => navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = 'Copié'; }, () => {});
     } catch (e) {
       busy(false);
-      say(e.message || 'Could not open a game', 'error');
+      say(e.message || 'Impossible d’ouvrir une partie', 'error');
     }
   });
 
   async function join() {
     const code = normalizeCode(codeInput.value);
-    if (!code) { say('No game with this code', 'error'); return; }
+    if (!code) { say('Aucune partie avec ce code', 'error'); return; }
     busy(true);
-    say(`Joining ${code}…`);
+    say(`Connexion à ${code}…`);
     try {
       await onJoin(code, current());
       busy(false);
@@ -139,7 +139,7 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin })
       play();
     } catch (e) {
       busy(false);
-      say(e.message || 'Could not join', 'error');
+      say(e.message || 'Impossible de rejoindre', 'error');
     }
   }
   joinBtn.addEventListener('click', join);

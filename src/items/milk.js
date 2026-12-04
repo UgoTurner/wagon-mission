@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundHeight } from '../world/geography.js';
+import { groundHeight, surfaceHeight } from '../world/geography.js';
 
 const REACH = 1.6;
 const DRINK_TIME = 1.4;
@@ -52,93 +52,100 @@ function createCarton() {
   return g;
 }
 
-// A carton of milk on the way, an item like the rope and the chock: E to pick it up (it hangs at the
-// hip), then E with nothing else to do to drink it, which makes the farmer stronger for a while.
-export function createMilk(scene, home, actors) {
-  const spot = { x: home.x, z: home.z };
-  // Lying in the grass it is shown well oversized so it can be spotted while exploring.
-  const carton = createCarton();
-  carton.scale.setScalar(2.6);
-  carton.rotation.y = 0.5;
-  scene.add(carton);
-  // Carried at the left hip, against the shorts (body space is the unscaled body).
-  const worn = createCarton();
-  worn.scale.setScalar(0.8 / 0.65);
-  worn.position.set(0.3, 0.36, 0.1);
-  worn.rotation.set(0, 0.4, -0.15);
-  worn.visible = false;
+// Cartons of milk on the way, items like the rope and the chock: E to pick one up (it hangs at the hip),
+// then E with nothing else to do to drink it, which makes the farmer stronger for a while.
+// homes: [{ x, z, level }]: each carton lies hidden until its level (re)starts (restock()).
+export function createMilk(scene, homes, actors, makeCarton = createCarton) {
+  const cartons = homes.map(({ x, z, level }) => {
+    // Lying in the grass it is shown well oversized so it can be spotted while exploring.
+    const obj = makeCarton();
+    obj.scale.setScalar(2.6);
+    obj.rotation.y = 0.5;
+    scene.add(obj);
+    // spot.y: set when a farmer puts it down (it may be on the bridge deck); the ground otherwise.
+    return { home: { x, z }, level, obj, spot: { x, z, y: null }, state: 'hidden', holder: null, drinkT: 0 };
+  });
   // The one being drunk, tipped up with its spout at the lips.
-  const inHand = createCarton();
+  const inHand = makeCarton();
   inHand.scale.setScalar(1 / 0.65);
   const tilt = -1.15, len = 0.23 / 0.65;
   inHand.rotation.set(tilt, 0, 0);
   inHand.position.set(0, -Math.cos(tilt) * len, -Math.sin(tilt) * len);
   inHand.visible = false;
 
-  let state = 'hidden';
-  let holder = null;
-  let drinkT = 0;
   // Seconds of boost left per farmer id.
   let boosts = {};
-  let wornOn = null, handOn = null;
+  let handOn = null;
   // On a guest the host times the drink and the boosts: they arrive through applySnapshot().
   let remote = false;
-  const near = (p) => state === 'ground' && Math.hypot(p.x - spot.x, p.z - spot.z) < REACH;
-  const mine = (actor) => holder === actor;
+  const nearest = (p) => cartons.find((c) => c.state === 'ground' && Math.hypot(p.x - c.spot.x, p.z - c.spot.z) < REACH);
+  const held = (actor, ...states) => cartons.find((c) => c.holder === actor && states.includes(c.state));
 
-  // E near the carton: pick it up.
+  function putDown(c, x, z, y) {
+    Object.assign(c.spot, { x, z, y: surfaceHeight(x, z, y + 0.5) });
+    c.state = 'ground';
+    c.holder = null;
+  }
+
+  // E near a carton: pick it up. One at a time: the second would only stop the first being drunk.
   function pickUp(actor, p) {
-    if (!near(p)) return false;
-    state = 'carried';
-    holder = actor;
+    const c = nearest(p);
+    if (!c || held(actor, 'carried', 'drinking')) return false;
+    c.state = 'carried';
+    c.holder = actor;
     return true;
   }
-  // E with nothing else to do while carrying it: drink.
+  // E with nothing else to do while carrying one: drink.
   function drink(actor) {
-    if (state !== 'carried' || !mine(actor)) return false;
-    state = 'drinking';
-    drinkT = 0;
+    const c = held(actor, 'carried');
+    if (!c) return false;
+    c.state = 'drinking';
+    c.drinkT = 0;
+    return true;
+  }
+
+  // G: put it down in front of the farmer, for a teammate to pick up.
+  function drop(actor, p, facing = 0) {
+    const c = held(actor, 'carried');
+    if (!c) return false;
+    const x = p.x + Math.sin(facing) * 0.5, z = p.z + Math.cos(facing) * 0.5;
+    putDown(c, x, z, p.y ?? groundHeight(p.x, p.z));
     return true;
   }
 
   // The holder left: the carton lies where they stood.
   function releaseActor(id, p) {
-    if ((state !== 'carried' && state !== 'drinking') || holder !== id) return;
-    Object.assign(spot, { x: p.x, z: p.z });
-    state = 'ground';
-    holder = null;
+    const c = held(id, 'carried', 'drinking');
+    if (c) putDown(c, p.x, p.z, p.y ?? groundHeight(p.x, p.z));
   }
 
-  // Worn at the hip or tipped at the lips of the holder; nothing when that actor is not registered (yet).
+  // Tipped at the lips of the holder while drinking (carried, it only shows in the bag); nothing when that
+  // actor is not registered (yet).
   function syncWorn() {
-    const who = actors.get(holder) ?? null;
-    const wornTarget = state === 'carried' ? who : null;
-    const handTarget = state === 'drinking' ? who : null;
-    if (wornTarget !== wornOn) {
-      worn.removeFromParent();
-      wornOn = wornTarget;
-      if (wornTarget) wornTarget.character.attach(worn);
-    }
+    const drinking = cartons.find((c) => c.state === 'drinking');
+    const handTarget = drinking ? actors.get(drinking.holder) ?? null : null;
     if (handTarget !== handOn) {
       inHand.removeFromParent();
       handOn = handTarget;
       if (handTarget) handTarget.character.hold(inHand);
     }
-    worn.visible = wornTarget !== null;
     inHand.visible = handTarget !== null;
   }
 
   function update(dt) {
-    carton.visible = state === 'ground';
-    if (carton.visible) carton.position.set(spot.x, groundHeight(spot.x, spot.z), spot.z);
+    for (const c of cartons) {
+      c.obj.visible = c.state === 'ground';
+      if (c.obj.visible) c.obj.position.set(c.spot.x, c.spot.y ?? groundHeight(c.spot.x, c.spot.z), c.spot.z);
+    }
     syncWorn();
     if (remote) return;
-    if (state === 'drinking') {
-      drinkT += dt;
-      if (drinkT > DRINK_TIME) {
-        state = 'gone';
-        boosts[holder] = BOOST_TIME;
-        holder = null;
+    for (const c of cartons) {
+      if (c.state !== 'drinking') continue;
+      c.drinkT += dt;
+      if (c.drinkT > DRINK_TIME) {
+        c.state = 'gone';
+        boosts[c.holder] = BOOST_TIME;
+        c.holder = null;
       }
     }
     for (const id of Object.keys(boosts)) {
@@ -147,31 +154,45 @@ export function createMilk(scene, home, actors) {
     }
   }
 
-  function snapshot() {
-    const copy = {};
-    for (const id of Object.keys(boosts)) copy[id] = boosts[id];
-    return { state, holder, boosts: copy, x: spot.x, z: spot.z };
+  const snapshot = () => ({
+    boosts: { ...boosts },
+    cartons: cartons.map(({ state, holder, spot }) => ({ state, holder, x: spot.x, y: spot.y, z: spot.z })),
+  });
+
+  const STATES = ['hidden', 'ground', 'carried', 'drinking', 'gone'];
+  function applySnapshot(s) {
+    if (!Array.isArray(s?.cartons)) return;
+    s.cartons.forEach((e, i) => {
+      const c = cartons[i];
+      if (!c || !STATES.includes(e?.state)) return;
+      if (e.state === 'drinking' && c.state !== 'drinking') c.drinkT = 0;
+      c.state = e.state;
+      c.holder = typeof e.holder === 'string' ? e.holder : null;
+      if (Number.isFinite(e.x) && Number.isFinite(e.z)) Object.assign(c.spot, { x: e.x, z: e.z, y: Number.isFinite(e.y) ? e.y : null });
+    });
+    boosts = {};
+    for (const [id, t] of Object.entries(s.boosts ?? {})) if (Number.isFinite(t)) boosts[id] = t;
+    syncWorn();
   }
 
-  function applySnapshot(s) {
-    if (s.state === 'drinking' && state !== 'drinking') drinkT = 0;
-    state = s.state;
-    holder = s.holder ?? null;
-    boosts = { ...s.boosts };
-    if (Number.isFinite(s.x) && Number.isFinite(s.z)) Object.assign(spot, { x: s.x, z: s.z });
-    syncWorn();
+  // Back on the grass whenever its level (re)starts; the boosts end with the run they were drunk in.
+  function restock(level) {
+    for (const c of cartons) {
+      if (c.level !== level) continue;
+      Object.assign(c, { state: 'ground', holder: null });
+      Object.assign(c.spot, c.home, { y: null });
+    }
+    boosts = {};
   }
 
   const boostLeft = (actor) => boosts[actor] ?? 0;
 
   return {
-    pickUp, drink, update, releaseActor, snapshot, applySnapshot, boostLeft, setRemote: (on) => { remote = on; },
-    hint: (actor, p) => (near(p) ? 'E: pick up the milk' : ''),
-    // Shown when nothing else is on offer.
-    idleHint: (actor) => (state === 'carried' && mine(actor) ? 'E: drink the milk' : ''),
-    // Back on the grass whenever its level (re)starts, gone otherwise.
-    set available(on) { state = on ? 'ground' : 'hidden'; holder = null; boosts = {}; Object.assign(spot, home); },
-    drinking: (actor) => state === 'drinking' && mine(actor),
+    pickUp, drink, drop, update, releaseActor, snapshot, applySnapshot, boostLeft, restock, setRemote: (on) => { remote = on; },
+    hint: (actor, p) => (nearest(p) && !held(actor, 'carried', 'drinking') ? 'E : ramasser le lait' : ''),
+    idleHint: (actor) => (held(actor, 'carried') ? 'E : boire le lait' : ''),
+    drinking: (actor) => !!held(actor, 'drinking'),
+    carried: (actor) => !!held(actor, 'carried'),
     power: (actor) => (boostLeft(actor) > 0 ? MILK_BOOST : 1),
   };
 }

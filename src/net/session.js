@@ -1,9 +1,9 @@
 import { MSG, makeCode, peerIdFor, normalizeCode, validate } from './protocol.js';
 
 export const MAX_PLAYERS = 10;
-const NO_GAME = 'No game with this code';
-const UNREACHABLE = 'Could not reach the host (network blocked?)';
-const FULL = `Game full (${MAX_PLAYERS}/${MAX_PLAYERS})`;
+const NO_GAME = 'Aucune partie avec ce code';
+const UNREACHABLE = 'Impossible de joindre l’hôte (réseau bloqué ?)';
+const FULL = `Partie complète (${MAX_PLAYERS}/${MAX_PLAYERS})`;
 
 // Loaded on first use only: the module is browser code, and the tests inject their own peers.
 const peerJs = (id) => import('peerjs').then(({ Peer }) => new Peer(id));

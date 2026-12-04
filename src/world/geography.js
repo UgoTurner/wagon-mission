@@ -132,6 +132,13 @@ const rockyStretch = (z) => smoothstep(PASS.rocksFrom + 6, PASS.rocksFrom, z) * 
 export function roughness(x, z) {
   return z > -150 ? 0 : passAmount(x, z) * rockyStretch(z);
 }
+// Dry ground in [0, 1]: the whole valley north, its walls included, is earth and rock, not meadow.
+export function aridGround(x, z) {
+  if (z > -150) return 0;
+  // A ragged edge: grass tongues reach down here and there instead of a line along the wall.
+  const d = Math.abs(x - passX(z)) + noise2(x * 0.06 + 17, z * 0.06) * 14;
+  return smoothstep(-150, -166, z) * (1 - smoothstep(PASS_HALF + 28, PASS_HALF + 75, d));
+}
 const PEAKS = [{ x: -42, z: -262, h: 135, r: 88 }, { x: 112, z: -252, h: 115, r: 82 }];
 // Closeness to a peak in [0, 1] (1 at the summit), for the rock and snow colours.
 export function peakAmount(x, z) {

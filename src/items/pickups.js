@@ -1,63 +1,81 @@
 import * as THREE from 'three';
 import { groundHeight } from '../world/geography.js';
+import { MAX_HEALTH } from '../game/health.js';
+import { MATERIALS } from '../game/catalog.js';
+import { MATERIAL_MODELS } from './materialModels.js';
 
 const REACH = 1.6;
 const HONEY_HEAL = 40;
 // Lying in the grass they are shown oversized, like the milk, so they can be spotted while exploring.
 const SCALE = 2.6;
 
-const grey = new THREE.MeshStandardMaterial({ color: '#8a8d93', roughness: 0.45, metalness: 0.7 });
-const rubber = new THREE.MeshStandardMaterial({ color: '#1d1d20', roughness: 0.9 });
-const glass = new THREE.MeshStandardMaterial({ color: '#e0991c', roughness: 0.25, transparent: true, opacity: 0.92, emissive: '#6a3a00', emissiveIntensity: 0.25 });
-const lidMat = new THREE.MeshStandardMaterial({ color: '#b02e2a', roughness: 0.6 });
-const nailGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.09, 5).rotateZ(Math.PI / 2);
-const headGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.006, 6).rotateZ(Math.PI / 2);
-const coilGeo = new THREE.TorusGeometry(0.075, 0.016, 6, 16).rotateX(Math.PI / 2);
-const jarGeo = new THREE.CylinderGeometry(0.05, 0.055, 0.11, 12);
-const lidGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.025, 12);
+// Honey jar: clear amber glass over the honey, a gingham cloth tied on with twine, a paper label.
+const glass = new THREE.MeshPhysicalMaterial({ color: '#ffc560', roughness: 0.05, transparent: true, opacity: 0.22, clearcoat: 1, depthWrite: false });
+const honeyMat = new THREE.MeshStandardMaterial({ color: '#c96a00', roughness: 0.15, emissive: '#8a4200', emissiveIntensity: 0.45 });
+const twineMat = new THREE.MeshStandardMaterial({ color: '#d9c393', roughness: 1 });
+const labelMat = new THREE.MeshStandardMaterial({ color: '#f3e6c4', roughness: 0.9, side: THREE.DoubleSide });
+// A 4x4 red and white check, built from data so it needs no canvas (the tests run without a DOM).
+const gingham = new THREE.DataTexture(new Uint8Array(Array.from({ length: 16 }, (_, i) => {
+  const a = i % 2, b = Math.floor(i / 4) % 2;
+  return a && b ? [178, 34, 34, 255] : a || b ? [222, 128, 120, 255] : [250, 244, 236, 255];
+}).flat()), 4, 4);
+gingham.magFilter = THREE.NearestFilter;
+gingham.wrapS = gingham.wrapT = THREE.RepeatWrapping;
+gingham.repeat.set(3, 3);
+gingham.colorSpace = THREE.SRGBColorSpace;
+gingham.needsUpdate = true;
+const clothMat = new THREE.MeshStandardMaterial({ map: gingham, roughness: 0.95, side: THREE.DoubleSide });
+// A soft dot, built from data like the gingham: the pulsing glint over the materials that ask for one.
+const glintTexture = (() => {
+  const n = 32, data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const d = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2);
+      data.set([255, 255, 255, Math.round(Math.max(0, 1 - d) ** 2 * 255)], (y * n + x) * 4);
+    }
+  }
+  const tex = new THREE.DataTexture(data, n, n);
+  tex.needsUpdate = true;
+  return tex;
+})();
+// Pot-bellied jar profile (radius, height), and the honey filling it to just under the shoulder.
+const jarProfile = [[0, 0], [0.045, 0], [0.056, 0.02], [0.06, 0.055], [0.055, 0.09], [0.043, 0.105], [0.043, 0.12], [0.047, 0.123], [0.047, 0.128]];
+const jarGeo = new THREE.LatheGeometry(jarProfile.map(([r, y]) => new THREE.Vector2(r, y)), 20);
+const fillGeo = new THREE.LatheGeometry([[0, 0.004], [0.043, 0.004], [0.053, 0.022], [0.056, 0.055], [0.051, 0.088], [0, 0.088]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+// The cloth: flat over the mouth, then hanging in a flared skirt below the twine.
+const clothGeo = new THREE.LatheGeometry([[0, 0.136], [0.05, 0.132], [0.054, 0.118], [0.07, 0.096]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+const twineGeo = new THREE.TorusGeometry(0.0455, 0.0035, 5, 20).rotateX(Math.PI / 2);
+const labelGeo = new THREE.CylinderGeometry(0.0605, 0.0605, 0.03, 20, 1, true, -0.9, 1.8);
+const dripGeo = new THREE.CapsuleGeometry(0.006, 0.02, 3, 6);
 
 const MAKERS = {
-  nails() {
-    const g = new THREE.Group();
-    for (let i = 0; i < 9; i++) {
-      const n = new THREE.Mesh(nailGeo, grey);
-      const head = new THREE.Mesh(headGeo, grey);
-      head.position.x = 0.045;
-      n.add(head);
-      n.position.set((i % 3 - 1) * 0.02, 0.012 + Math.floor(i / 3) * 0.014, ((i * 7) % 5 - 2) * 0.012);
-      n.rotation.y = i * 0.9;
-      g.add(n);
-    }
-    return g;
-  },
-  strips() {
-    const g = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
-      const c = new THREE.Mesh(coilGeo, rubber);
-      c.position.y = 0.016 + i * 0.03;
-      c.scale.setScalar(1 - i * 0.08);
-      g.add(c);
-    }
-    return g;
-  },
+  ...MATERIAL_MODELS,
   honey() {
     const g = new THREE.Group();
+    const fill = new THREE.Mesh(fillGeo, honeyMat);
     const jar = new THREE.Mesh(jarGeo, glass);
-    jar.position.y = 0.055;
-    const lid = new THREE.Mesh(lidGeo, lidMat);
-    lid.position.y = 0.123;
-    g.add(jar, lid);
+    // Drawn after the honey so the glass tints it instead of hiding it.
+    jar.renderOrder = 1;
+    const cloth = new THREE.Mesh(clothGeo, clothMat);
+    const twine = new THREE.Mesh(twineGeo, twineMat);
+    twine.position.y = 0.114;
+    const label = new THREE.Mesh(labelGeo, labelMat);
+    label.position.y = 0.05;
+    // A run of honey down the side, from under the cloth.
+    const drip = new THREE.Mesh(dripGeo, honeyMat);
+    drip.position.set(0.058, 0.074, 0.012);
+    drip.rotation.z = -0.12;
+    g.add(fill, jar, cloth, twine, label, drip);
     return g;
   },
 };
 
 const HINTS = {
-  nails: 'E: pick up a handful of nails',
-  strips: 'E: pick up a rubber strip',
-  honey: 'E: eat the honey',
+  ...Object.fromEntries(Object.entries(MATERIALS).map(([kind, m]) => [kind, `E : ${m.hint} (dans le sac commun de l’équipe)`])),
+  honey: 'E : manger le miel',
 };
 
-// Things to find around the map: nails and rubber strips go into the team bag, a honey jar is eaten on the
+// Things to find around the map: the wagon materials go into the team bag, a honey jar is eaten on the
 // spot. Every client builds the same list in the same order: the snapshot is just the ids taken. Only the
 // host (or solo) takes them, through the shared E chain.
 export function createPickups({ scene, bag, health, spots }) {
@@ -68,34 +86,60 @@ export function createPickups({ scene, bag, health, spots }) {
     obj.scale.setScalar(SCALE);
     obj.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     scene.add(obj);
-    return { id, kind: s.kind, x: s.x, z: s.z, obj, taken: false };
+    let glint = null;
+    if (MATERIALS[s.kind]?.glint) {
+      glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTexture, color: '#fff2c4', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      glint.position.set(s.x, obj.position.y + 0.35, s.z);
+      scene.add(glint);
+    }
+    return { id, kind: s.kind, x: s.x, z: s.z, obj, glint, taken: false };
   });
 
-  const nearest = (p) => {
+  // The glints pulse, each out of step with the others, so a find catches the eye from afar.
+  let time = 0;
+  function update(dt) {
+    time += dt;
+    for (const q of list) {
+      if (!q.glint) continue;
+      q.glint.visible = !q.taken;
+      const k = 0.5 + 0.5 * Math.sin(time * 3 + q.id * 1.7);
+      q.glint.material.opacity = 0.35 + 0.65 * k;
+      q.glint.scale.setScalar(0.45 + 0.35 * k);
+    }
+  }
+
+  // Honey is only eaten when it does some good: at full health it stays for later.
+  const full = (actor) => health.get(actor) >= MAX_HEALTH;
+  const nearest = (p, skipHoney = false) => {
     let best = null, bestD = REACH;
     for (const q of list) {
-      const d = q.taken ? Infinity : Math.hypot(p.x - q.x, p.z - q.z);
+      const d = q.taken || (skipHoney && q.kind === 'honey') ? Infinity : Math.hypot(p.x - q.x, p.z - q.z);
       if (d < bestD) { best = q; bestD = d; }
     }
     return best;
   };
 
   function take(actor, p) {
-    const q = nearest(p);
+    const q = nearest(p, full(actor));
     if (!q) return false;
     q.taken = true;
     q.obj.visible = false;
+    if (q.glint) q.glint.visible = false;
     if (q.kind === 'honey') health.heal(actor, HONEY_HEAL);
     else bag.add(q.kind, 1);
     return true;
   }
 
-  const hint = (actor, p) => HINTS[nearest(p)?.kind] ?? '';
+  function hint(actor, p) {
+    const q = nearest(p, full(actor));
+    if (q) return HINTS[q.kind];
+    return nearest(p)?.kind === 'honey' ? 'Un pot de miel : tu n’as pas faim, garde-le pour plus tard' : '';
+  }
   const snapshot = () => list.filter((q) => q.taken).map((q) => q.id);
   function applySnapshot(ids) {
     const taken = new Set(ids);
-    for (const q of list) { q.taken = taken.has(q.id); q.obj.visible = !q.taken; }
+    for (const q of list) { q.taken = taken.has(q.id); q.obj.visible = !q.taken; if (q.glint) q.glint.visible = !q.taken; }
   }
 
-  return { take, hint, snapshot, applySnapshot, list };
+  return { take, hint, update, snapshot, applySnapshot, list };
 }

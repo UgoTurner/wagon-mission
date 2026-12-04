@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { surfaceHeight, WATER_LEVEL, keepInPlay } from '../world/geography.js';
+import { DROP_KEY } from '../game/interact.js';
 
 const EYE = 1.05;
 const SENSITIVITY = 0.0021;
@@ -9,13 +10,19 @@ const ZOOM_MIN = 2.2, ZOOM_MAX = 9;
 const TPS_TARGET = 1.0;
 // Sprinting at the wagon or on the rope is a burst for a hard spot: it tires the farmer.
 const BURST_TIME = 4;
+// Running about tires too, more slowly: a full bar lasts this long at a run.
+const RUN_TIME = 8;
+// About 0.7 m high with the 18 m/s² gravity below.
+const JUMP_SPEED = 5;
 const RECOVER_TIME = 6;
 // Once spent, the farmer gets back this much before the next burst.
 const BURST_RESTART = 0.3;
 
 // Moves the little farmer; the camera either follows behind (third person, default)
 // or sits at eye level (first person). V toggles between the two. F grabs or lets go of the wagon.
-// E calls onUse(position, facing): the item chain runs on whichever machine owns the items.
+// E (or the left button) calls onUse(position, facing, 0), G onUse(position, facing, DROP_KEY), bag key n
+// onUse(position, facing, n): the item chains run on whichever machine owns the items.
+
 export function createPlayer(camera, domElement, colliders, getDynamicColliders, character, wagon, rope, milk, fire, bridge, actors, onUse) {
   const controls = new THREE.EventDispatcher();
   controls.isLocked = false;
@@ -25,6 +32,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   const vel = new THREE.Vector3();
   const feetPos = new THREE.Vector3();
   const lastInPlay = { x: 0, z: 0 };
+  let jumpQueued = false;
   let grounded = true;
   let bobT = 0, bob = 0;
   let yaw = 0, pitch = -0.25, targetYaw = 0, targetPitch = -0.25, roll = 0;
@@ -32,7 +40,8 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   const me = () => actors.self;
   let firstPerson = false;
   let lastVerticalSpeed = 0;
-  let grip = null, stun = 0;
+  let grip = null, stun = 0, dead = false;
+  const pressUse = (key = 0) => { if (controls.isLocked && !grip && !dead) onUse?.(feetPos, facing, key); };
   let stamina = 1, spent = false;
   let zoom = TPS_DISTANCE, targetZoom = TPS_DISTANCE;
   const baseFov = camera.fov;
@@ -58,21 +67,33 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     targetPitch = THREE.MathUtils.clamp(targetPitch - e.movementY * SENSITIVITY, lo, hi);
   });
 
+  const bagKey = (e) => Number(/^Digit([1-5])$/.exec(e.code)?.[1] ?? 0);
   // e.code is layout independent, so ZQSD on AZERTY maps to the same codes as WASD.
   addEventListener('keydown', (e) => {
     keys.add(e.code);
     // F grabs or lets go of the wagon.
-    if (e.code === 'KeyF' && !e.repeat && controls.isLocked) toggleGrip();
-    // Not on key repeat: holding E would swap torches (or pick up and drop) back and forth.
-    if (e.code === 'KeyE' && !e.repeat && controls.isLocked && !grip) onUse?.(feetPos, facing);
-    if (e.code === 'KeyV' && !e.repeat && controls.isLocked) {
+    if (e.code === 'KeyF' && !e.repeat && controls.isLocked && !dead) toggleGrip();
+    if (e.code === 'KeyE' && !e.repeat) pressUse();
+    const key = bagKey(e);
+    if (key && !e.repeat) pressUse(key);
+    if (e.code === 'KeyG' && !e.repeat) pressUse(DROP_KEY);
+    if (e.code === 'Space' && controls.isLocked) {
+      // The page would scroll.
+      e.preventDefault();
+      if (!e.repeat) jumpQueued = true;
+    }
+    if (e.code === 'KeyV' && !e.repeat && controls.isLocked && !dead) {
       firstPerson = !firstPerson;
       character.root.visible = !firstPerson;
       targetPitch = THREE.MathUtils.clamp(targetPitch, ...(firstPerson ? [-1.45, 1.45] : [-1.1, 0.45]));
     }
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
+  // The left button is a second E.
+  domElement.addEventListener('mousedown', (e) => { if (e.button === 0) pressUse(); });
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+  });
+  addEventListener('blur', () => { keys.clear(); });
 
   const fwd = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3();
   const look = new THREE.Vector3(), target = new THREE.Vector3();
@@ -82,16 +103,21 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   let hauling = null;
 
   // Grab the closest free place in reach: at the tailgate to push, on the drawbar tip to pull.
-  function toggleGrip() {
-    if (grip) { wagon.release(grip); grip = null; return; }
-    // Hands must be free: no rope in them, no torch, no axe or plank.
-    if (!wagon || wagon.falling || !grounded || stun > 0 || rope?.holding(me()) || fire?.holding(me()) || bridge?.busy(me())) return;
+  // No rope in the hands, no torch, no axe or plank.
+  const handsTaken = () => !!(rope?.holding(me()) || fire?.holding(me()) || bridge?.busy(me()));
+  function gripInReach(freeHands = true) {
+    if (!wagon || wagon.falling || !grounded || stun > 0 || handsTaken() === freeHands) return null;
     let best = null, bestD = 1.4;
     for (const kind of ['push', 'pull']) for (const slot of wagon.freeSlots(kind)) {
       const p = wagon.gripPoint(kind, slot);
       const d = Math.hypot(p.x - feetPos.x, p.z - feetPos.z);
       if (d < bestD) { best = { kind, slot }; bestD = d; }
     }
+    return best;
+  }
+  function toggleGrip() {
+    if (grip) { wagon.release(grip); grip = null; return; }
+    const best = gripInReach();
     if (!best) return;
     grip = wagon.grab(best.kind, best.slot);
     if (!grip) return;
@@ -101,11 +127,11 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   }
 
   // Called once a frame: whether this frame's effort is a sprint, and the stamina it costs or gets back.
-  function burst(dt, wanted) {
+  function burst(dt, wanted, time = BURST_TIME) {
     if (stamina <= 0) spent = true;
     else if (stamina >= BURST_RESTART) spent = false;
     const on = wanted && !spent;
-    stamina = THREE.MathUtils.clamp(stamina + (on ? -dt / BURST_TIME : dt / RECOVER_TIME), 0, 1);
+    stamina = THREE.MathUtils.clamp(stamina + (on ? -dt / time : dt / RECOVER_TIME), 0, 1);
     return on;
   }
 
@@ -159,15 +185,15 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     return Math.max(surfaceHeight(x, z, feetPos.y), WATER_LEVEL - 0.6);
   }
 
-  function placeCamera(dt) {
-    if (firstPerson) {
+  function placeCamera(dt, focus = feetPos) {
+    if (firstPerson && !dead) {
       camera.position.set(feetPos.x, feetPos.y + EYE + Math.sin(bobT) * 0.025 * bob, feetPos.z);
       camera.quaternion.setFromEuler(euler.set(pitch, yaw, roll, 'YXZ'));
       return;
     }
     // Orbit behind the character; never dip under the terrain.
     look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-    target.set(feetPos.x, feetPos.y + TPS_TARGET, feetPos.z);
+    target.set(focus.x, focus.y + TPS_TARGET, focus.z);
     zoom = THREE.MathUtils.damp(zoom, targetZoom, 10, dt);
     camera.position.copy(target).addScaledVector(look, -zoom);
     const minY = groundAt(camera.position.x, camera.position.z) + 0.35;
@@ -175,8 +201,30 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     camera.lookAt(target);
   }
 
+  // Fallen: no control, hands off the wagon, lying where they dropped; the camera watches the wagon.
+  function updateDead(dt) {
+    if (grip) { wagon.release(grip); grip = null; }
+    burst(dt, false);
+    yaw = THREE.MathUtils.damp(yaw, targetYaw, 25, dt);
+    pitch = THREE.MathUtils.damp(pitch, targetPitch, 25, dt);
+    vel.x = THREE.MathUtils.damp(vel.x, 0, 12, dt);
+    vel.z = THREE.MathUtils.damp(vel.z, 0, 12, dt);
+    vel.y -= 18 * dt;
+    feetPos.x += vel.x * dt;
+    feetPos.z += vel.z * dt;
+    keepInPlay(feetPos, lastInPlay);
+    const g = groundAt(feetPos.x, feetPos.z);
+    feetPos.y += vel.y * dt;
+    if (feetPos.y <= g) { feetPos.y = g; vel.y = 0; grounded = true; }
+    character.root.position.copy(feetPos);
+    character.root.rotation.y = facing;
+    animate(dt, { speed: 0, grounded: true });
+    placeCamera(dt, wagon.root.position);
+  }
+
   function update(dt) {
     hauling = null;
+    if (dead) { updateDead(dt); return; }
     if (!controls.isLocked) {
       animate(dt, { speed: 0, grounded: true });
       return;
@@ -208,7 +256,9 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     const inWater = feetPos.y < WATER_LEVEL - 0.2;
     // A plank is heavy: no running with it.
     const carrying = bridge?.carrying(me());
-    const sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !carrying;
+    // Hauling on the rope is a burst; running about drains the same bar more slowly.
+    const holdsRope = !!rope?.holding(me());
+    const sprint = burst(dt, (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !carrying && (holdsRope || move.lengthSq() > 0), holdsRope ? BURST_TIME : RUN_TIME);
     const speed = (sprint ? 8 : carrying ? 3.2 : 4.2) * (inWater ? 0.55 : 1);
     // Snappy starts, stops and air control.
     const accel = grounded ? 18 : 7;
@@ -218,25 +268,23 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
       vel.z = THREE.MathUtils.damp(vel.z, move.z * speed, accel, dt);
     }
     vel.y -= 18 * dt;
+    // No jumping with a plank, the axe busy, the milk at the lips or from a knock.
+    if (jumpQueued && grounded && stun <= 0 && !carrying && chopping === null && !milk?.drinking(me())) {
+      vel.y = JUMP_SPEED;
+      grounded = false;
+    }
+    jumpQueued = false;
 
     feetPos.x += vel.x * dt;
     feetPos.z += vel.z * dt;
 
     // A wagon rolling into the farmer sends them tumbling.
-    if (wagon && stun <= 0) {
-      const wv = wagon.velocity();
-      if (wv.length() > 0.6) {
-        for (const c of wagon.colliders()) {
-          const dx = feetPos.x - c.x, dz = feetPos.z - c.z, d = Math.hypot(dx, dz);
-          if (d < c.r + 0.45 && dx * wv.x + dz * wv.y > 0) {
-            vel.set((dx / d) * 4 + wv.x, 5.5, (dz / d) * 4 + wv.y);
-            grounded = false;
-            stun = 1.6;
-            character.tumble();
-            break;
-          }
-        }
-      }
+    const hit = wagon && stun <= 0 ? wagon.knock(feetPos.x, feetPos.z) : null;
+    if (hit) {
+      vel.set(hit.x, hit.y, hit.z);
+      grounded = false;
+      stun = 1.6;
+      character.tumble();
     }
 
     // Chopping: step to just the right distance from the trunk for the blade to bite.
@@ -259,9 +307,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     // A torch in hand means no hauling (the rope still pays out and holds).
     if (fire?.holding(me())) haul.x = haul.y = 0;
     else { haul.x = move.x; haul.y = move.z; }
-    // Running about is free; only hauling on the rope tires.
-    const holdsRope = !!rope?.holding(me());
-    const ropeSprint = burst(dt, sprint && holdsRope);
+    const ropeSprint = sprint && holdsRope;
     const roped = holdsRope ? rope.limitFeet(feetPos, haul) : null;
     hauling = roped ? Object.assign(ropeHaul, { x: haul.x, y: haul.y, sprint: ropeSprint, power: milk?.power(me()) ?? 1 }) : null;
 
@@ -272,7 +318,8 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
       feetPos.y = g;
       vel.y = 0;
       grounded = true;
-    } else if (feetPos.y > g + 0.08) grounded = false;
+    // Rising (a jump) must not be snapped back down on a fast frame.
+    } else if (feetPos.y > g + 0.08 || vel.y > 0) grounded = false;
     else { feetPos.y = THREE.MathUtils.damp(feetPos.y, g, 20, dt); vel.y = Math.min(vel.y, 0); grounded = true; }
 
     const horizontal = Math.hypot(vel.x, vel.z);
@@ -311,6 +358,16 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     }
   }
 
+  function setDead(on) {
+    dead = on;
+    if (on) character.root.visible = true;
+    else {
+      // Back on their feet in first person hides the body again.
+      character.root.visible = !firstPerson;
+      stun = 0;
+    }
+  }
+
   function spawn(x, z, lookX, lookZ, cameraBehind = false) {
     feetPos.set(x, groundAt(x, z), z);
     // A respawn mid-tumble or mid-fall would otherwise carry the old momentum to the new spot.
@@ -326,5 +383,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     placeCamera(0);
   }
 
-  return { controls, update, spawn, anim, get haul() { return hauling; }, position: feetPos, velocity: vel, get facing() { return facing; }, get firstPerson() { return firstPerson; }, get grip() { return grip; }, get stamina() { return stamina; }, get sprintSpent() { return spent; } };
+  return { controls, update, spawn, setDead, anim, get dead() { return dead; }, get haul() { return hauling; }, position: feetPos, velocity: vel, get facing() { return facing; }, get firstPerson() { return firstPerson; }, get grip() { return grip; }, get stamina() { return stamina; }, get sprintSpent() { return spent; }, get canGrip() { return !grip && !dead && !!gripInReach(); },
+    // At a handle with the hands full: something has to be put down first.
+    get gripBlocked() { return !grip && !dead && !!gripInReach(false); } };
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createCart } from '../world/farm.js';
 import { lerpAngle } from '../net/interp.js';
+import { UPGRADES } from '../game/catalog.js';
 import { groundHeight, surfaceHeight, inPlay, roughness, WATER_LEVEL } from '../world/geography.js';
 
 // Tuned so one farmer moves the loaded wagon slowly on the flat, stalls on real slopes and needs
@@ -20,13 +21,35 @@ const STATIC = 0.032;
 const PUSH_FORCE = 300;
 const PUSH_SPEED = 1.5;
 const MAX_STEER = 0.55;
+// Crossbar height while pulled: lower and the farmer's arms are stretched straight to reach it behind them.
+const BAR_HAND_HEIGHT = 0.58;
 const BODY_RADIUS = 0.8;
 
 // Wooden wheels jam on stony ground; tyres keep them rolling there and halve the drag.
 export const wheelJams = (tyred, rough) => !tyred && rough > 0.3;
+// Tyres go on the wheels in wheelSpots order: wheel i has one once more than i are fitted.
+// Into current, the host's levels this game knows; anything else is left as it was.
+export function readUpgrades(current, incoming) {
+  for (const [id, { max }] of Object.entries(UPGRADES)) {
+    const n = incoming?.[id];
+    if (Number.isInteger(n) && n >= 0 && n <= max) current[id] = n;
+  }
+}
+export const tyredWheels = (count) => [0, 1, 2, 3].map((i) => i < count);
 // A move jams when the wheel would be on stones and its roughness does not strictly drop (so backing out works).
 export const moveJams = (tyred, now, next) => wheelJams(tyred, next) && !(next < now);
 export const stoneDrag = (tyred, rough) => 1 + (tyred ? 0.75 : 1.5) * rough;
+
+const KNOCK_SPEED = 0.6;
+const KNOCK_REACH = BODY_RADIUS + 0.45;
+// Only a farmer in its path is run over: one beside it (wedging a wheel, say) is just nudged aside.
+const KNOCK_HALF_WIDTH = 0.7;
+// Offset of the farmer from a body circle, and the wagon's ground velocity.
+export const runsOver = (dx, dz, vx, vz) => {
+  const speed = Math.hypot(vx, vz);
+  return speed > KNOCK_SPEED && Math.hypot(dx, dz) < KNOCK_REACH && dx * vx + dz * vz > 0
+    && Math.abs(dx * vz - dz * vx) < KNOCK_HALF_WIDTH * speed;
+};
 
 export function createWagon(scene, start, obstacles) {
   const w = createCart();
@@ -36,7 +59,7 @@ export function createWagon(scene, start, obstacles) {
 
   const wheelbase = w.frontAxleZ - w.rearAxleZ;
   const halfLength = w.length / 2;
-  const state = { yaw: start.yaw, v: 0, steer: 0, mass: wagonMass(1), tyres: [false, false, false, false] };
+  const state = { yaw: start.yaw, v: 0, steer: 0, mass: wagonMass(1), upgrades: Object.fromEntries(Object.keys(UPGRADES).map((id) => [id, 0])) };
   let jammed = false;
   // Reference point is the cart origin (between the axles), on the ground.
   const pos = new THREE.Vector2(start.x, start.z);
@@ -74,11 +97,13 @@ export function createWagon(scene, start, obstacles) {
 
   // Wheel meshes in wheelSpots order (the cart lists them front first, left then right).
   const wheelMesh = wheelSpots.map(([side, z]) => w.wheels.find((wh) => wh.sign === side && wh.front === (z === w.frontAxleZ)));
-  const jams = (p, yaw) => wheelSpots.some((_, i) => {
-    const next = wheelAt(i, p, yaw), now = wheelAt(i);
-    const r = roughness(next.x, next.y);
-    return moveJams(state.tyres[i], roughness(now.x, now.y), r);
-  });
+  const jams = (p, yaw) => {
+    const tyres = tyredWheels(state.upgrades.tyre);
+    return wheelSpots.some((_, i) => {
+      const next = wheelAt(i, p, yaw), now = wheelAt(i);
+      return moveJams(tyres[i], roughness(now.x, now.y), roughness(next.x, next.y));
+    });
+  };
 
   const blocked = (p, yaw) => {
     for (const c of circles(p, yaw)) {
@@ -109,7 +134,8 @@ export function createWagon(scene, start, obstacles) {
     root.rotation.y = state.yaw;
     w.cart.rotation.set(-Math.atan2(front - rear, wheelbase), 0, Math.atan2(right - left, t * 2));
     w.frontAxle.rotation.y = state.steer;
-    wheelMesh.forEach((wh, i) => { wh.band.visible = state.tyres[i]; });
+    const tyres = tyredWheels(state.upgrades.tyre);
+    wheelMesh.forEach((wh, i) => { wh.band.visible = tyres[i]; });
     w.drawbar.rotation.x = barPitch;
     root.updateMatrixWorld(true);
     return { front, rear };
@@ -170,7 +196,8 @@ export function createWagon(scene, start, obstacles) {
     force -= state.mass * GRAVITY * slope;
     const normal = state.mass * GRAVITY;
     // Stony ground drags on the wheels: averaged over the four, each by its own ground and tyre.
-    const drag = wheelSpots.reduce((sum, _, i) => { const q = wheelAt(i); return sum + stoneDrag(state.tyres[i], roughness(q.x, q.y)); }, 0) / 4;
+    const tyres = tyredWheels(state.upgrades.tyre);
+    const drag = wheelSpots.reduce((sum, _, i) => { const q = wheelAt(i); return sum + stoneDrag(tyres[i], roughness(q.x, q.y)); }, 0) / 4;
     if (Math.abs(state.v) < 0.03 && Math.abs(force) < STATIC * drag * normal) state.v = 0;
     else {
       const dir = Math.abs(state.v) < 0.03 ? Math.sign(force) : Math.sign(state.v);
@@ -212,7 +239,7 @@ export function createWagon(scene, start, obstacles) {
     for (const wh of w.wheels) wh.spin.rotation.z += (wh.sign * state.v * dt) / wh.r;
 
     // The drawbar is lifted to hand height while someone pulls, and drops with a bounce when let go.
-    const target = pulling ? Math.asin((w.rFront - 0.5) / w.barLen) : w.barRest;
+    const target = pulling ? Math.asin((w.rFront - BAR_HAND_HEIGHT) / w.barLen) : w.barRest;
     barVel += ((target - barPitch) * 90 - barVel * 9) * dt;
     barPitch += barVel * dt;
     if (!pulling && barPitch > w.barRest) { barPitch = w.barRest; barVel *= -0.35; }
@@ -230,7 +257,7 @@ export function createWagon(scene, start, obstacles) {
       const p = toWorld(slotX(kind, slot), -halfLength - 0.68);
       return { x: p.x, z: p.y, yaw: state.yaw };
     }
-    tip.set(slotX(kind, slot), 0, w.barLen + 0.12);
+    tip.set(slotX(kind, slot), 0, w.barLen + 0.1);
     w.drawbar.localToWorld(tip);
     const barYaw = state.yaw + state.steer;
     return { x: tip.x, z: tip.z, yaw: barYaw };
@@ -265,6 +292,17 @@ export function createWagon(scene, start, obstacles) {
   // Velocity of the wagon on the ground, for knocking farmers over.
   const velocity = () => fwd().multiplyScalar(state.v);
   const colliders = () => circles().map((c) => ({ x: c.x, z: c.y, r: BODY_RADIUS }));
+  // Launch velocity for a farmer at (x, z) run over by the wagon, or null.
+  function knock(x, z) {
+    const wv = velocity();
+    for (const c of circles()) {
+      const dx = x - c.x, dz = z - c.y;
+      if (!runsOver(dx, dz, wv.x, wv.y)) continue;
+      const d = Math.hypot(dx, dz) || 1;
+      return { x: (dx / d) * 4 + wv.x, y: 5.5, z: (dz / d) * 4 + wv.y };
+    }
+    return null;
+  }
 
   // Rope tie points on the front board and the tailgate.
   const anchor = (front, out = new THREE.Vector3()) =>
@@ -289,11 +327,11 @@ export function createWagon(scene, start, obstacles) {
   place();
   const setFarmers = (n) => { state.mass = wagonMass(n); };
 
-  const snapshot = () => ({ x: pos.x, z: pos.y, yaw: state.yaw, v: state.v, steer: state.steer, bar: barPitch, mass: state.mass, tyres: [...state.tyres], jam: jammed, fall: fall ? { t: fall.t, side: fall.side } : null });
+  const snapshot = () => ({ x: pos.x, z: pos.y, yaw: state.yaw, v: state.v, steer: state.steer, bar: barPitch, mass: state.mass, upgrades: { ...state.upgrades }, jam: jammed, fall: fall ? { t: fall.t, side: fall.side } : null });
   function applySnapshot(a, b, k) {
     // Optional: an older host sends none.
     jammed = b.jam === true;
-    if (Array.isArray(b.tyres) && b.tyres.length === 4) state.tyres = b.tyres.map(Boolean);
+    readUpgrades(state.upgrades, b.upgrades);
     if (b.fall) {
       // The tip-over itself is animated here from where the host says it started.
       if (!fall) {
@@ -326,5 +364,5 @@ export function createWagon(scene, start, obstacles) {
   // two lanes of planks (over the water): they keep their footing on the wagon they hold.
   const standOn = (x, z) => (bridge?.inZone(x, z) ? bridge.deckY : null);
 
-  return { root, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, velocity, state, fitTyre: (i) => { if (i in state.tyres) state.tyres[i] = true; }, get jammed() { return jammed; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
+  return { root, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, knock, velocity, state, upgrade: (id) => { if (Object.hasOwn(UPGRADES, id)) state.upgrades[id] = Math.min(UPGRADES[id].max, state.upgrades[id] + 1); }, get jammed() { return jammed; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
 }

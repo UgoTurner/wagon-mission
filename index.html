@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rye&display=block" rel="stylesheet" />
+  <link rel="preload" href="/splash.jpg" as="image" fetchpriority="high" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
@@ -32,58 +33,62 @@
       <i class="mote" style="--x: 77%; --t: -2s; --d: 15s"></i>
       <i class="mote" style="--x: 90%; --t: -10s; --d: 13s"></i>
     </div>
-    <h1 class="sign">Wagon Mission</h1><div class="wheel"></div><p>Loading the meadow…</p></div>
+    <h1 class="sign">Wagon Mission</h1><div class="wheel"></div><p>Chargement de la prairie…</p></div>
   <div id="lobby">
-    <div id="lobbyChars"><div class="section">Choose your character</div><div id="lobbySkins" class="skins"></div></div>
+    <div id="lobbyChars"><div class="section">Choisis ton personnage</div><div id="lobbySkins" class="skins"></div></div>
     <div class="panel">
       <h1 class="sign">Wagon Mission</h1>
-      <p class="tagline" style="margin-top: 16px">Take the wagon north to the mountains, together.</p>
-      <label><span class="section">Your name</span><input id="lobbyName" maxlength="14" placeholder="Worker" autocomplete="off" spellcheck="false" /></label>
-      <div class="section"><span>Players</span><span id="lobbyCount"></span></div>
+      <p class="tagline" style="margin-top: 16px">Emmenez le chariot au nord, jusqu’aux montagnes, ensemble.</p>
+      <label><span class="section">Ton nom</span><input id="lobbyName" maxlength="14" placeholder="Fermier" autocomplete="off" spellcheck="false" /></label>
+      <div class="section"><span>Joueurs</span><span id="lobbyCount"></span></div>
       <ul id="lobbyPlayers"></ul>
-      <button id="lobbyPlay" type="button">Play</button>
+      <button id="lobbyPlay" type="button">Jouer</button>
       <div id="lobbyOnline">
-        <div class="section"><span>Play with colleagues</span></div>
+        <div class="section"><span>Jouer avec des collègues</span></div>
         <div class="row">
-          <button id="lobbyHost" type="button">Host online</button>
+          <button id="lobbyHost" type="button">Héberger</button>
           <input id="lobbyCode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" />
-          <button id="lobbyJoin" type="button">Join</button>
+          <button id="lobbyJoin" type="button">Rejoindre</button>
         </div>
-        <p id="lobbyNetMsg"><span></span><button id="lobbyCopy" type="button">Copy</button></p>
+        <p id="lobbyNetMsg"><span></span><button id="lobbyCopy" type="button">Copier</button></p>
       </div>
-      <p class="note">Drag the worker to turn them round · Esc in game shows the controls</p>
+      <p class="note">Fais glisser le personnage pour le tourner · Échap en jeu affiche les commandes</p>
     </div>
   </div>
   <div id="overlay" class="hidden">
     <div class="card">
       <h1 class="sign">Wagon Mission</h1>
-      <div class="resume">Click to resume</div>
-      <p class="goal">Bring the wagon to the flag. The way leads north: follow <b>◆</b> on the compass.</p>
+      <div class="resume">Clique pour reprendre</div>
+      <p class="goal">Amène le chariot au drapeau. Le chemin mène au nord : suis le <b>◆</b> sur la boussole.</p>
       <div class="controls">
         <section>
-          <h3>Move</h3>
-          <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>walk <small>(ZQSD too)</small></div>
-          <div><span class="keys"><kbd class="wide">Shift</kbd></span>run</div>
-          <div><span class="keys"><kbd class="wide">Mouse</kbd></span>look · wheel: zoom</div>
-          <div><span class="keys"><kbd>V</kbd></span>first / third person</div>
+          <h3>Déplacement</h3>
+          <div><span class="keys"><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></span>marcher <small>(WASD en QWERTY)</small></div>
+          <div><span class="keys"><kbd class="wide">Maj</kbd></span>courir <small>(jauge d’endurance)</small></div>
+          <div><span class="keys"><kbd class="wide">Espace</kbd></span>sauter</div>
+          <div><span class="keys"><kbd class="wide">Souris</kbd></span>regarder · molette : zoom</div>
+          <div><span class="keys"><kbd>V</kbd></span>vue 1re / 3e personne</div>
         </section>
         <section>
-          <h3>Wagon</h3>
-          <div><span class="keys"><kbd>F</kbd></span>grab or let go</div>
-          <div><span class="keys"><kbd>W</kbd><kbd>S</kbd></span>push · pull</div>
-          <div><span class="keys"><kbd>A</kbd><kbd>D</kbd></span>steer</div>
-          <div class="note">Tailgate to push, drawbar to pull</div>
+          <h3>Chariot</h3>
+          <div><span class="keys"><kbd>F</kbd></span>attraper ou lâcher</div>
+          <div><span class="keys"><kbd>Z</kbd><kbd>S</kbd></span>pousser · tirer</div>
+          <div><span class="keys"><kbd>Q</kbd><kbd>D</kbd></span>diriger</div>
+          <div><span class="keys"><kbd>C</kbd></span>atelier : améliorer le chariot</div>
+          <div class="note">À l’arrière pour pousser, au timon pour tirer</div>
         </section>
         <section>
-          <h3>Items</h3>
-          <div><span class="keys"><kbd>E</kbd></span>pick up · use · drop</div>
-          <div class="note">The hint at the bottom of the screen says what <kbd>E</kbd> will do.</div>
+          <h3>Objets</h3>
+          <div><span class="keys"><kbd>E</kbd><kbd class="wide">Clic</kbd></span>faire l’action affichée : ramasser, caler, attacher, couper…</div>
+          <div><span class="keys"><kbd>G</kbd></span>poser le dernier objet ramassé <small>(pour un coéquipier)</small></div>
+          <div><span class="keys"><kbd>1</kbd>…<kbd>5</kbd></span>objet du sac, quand sa touche est affichée</div>
+          <div class="note">E agit avec l’objet en main : la cale près d’une roue arrière, la corde près du chariot ou d’un arbre, le lait quand il n’y a rien d’autre à faire. Allumettes, clous et caoutchouc vont dans le sac commun : toute l’équipe s’en sert, et les matériaux servent à l’atelier du chariot. Le message en bas de l’écran dit ce que fera chaque touche.</div>
         </section>
         <section>
-          <h3>Team &amp; game</h3>
-          <div><span class="keys"><kbd class="wide">1 – 5</kbd></span>bot: auto · push · pull · wait · follow</div>
-          <div><span class="keys"><kbd>R</kbd></span>restart the level</div>
-          <div><span class="keys"><kbd>T</kbd></span>hold to speed up time</div>
+          <h3>Équipe et partie</h3>
+          <div><span class="keys"><kbd class="wide">Tab</kbd></span>ordre suivant du bot : auto · pousse · tire · attend · suit</div>
+          <div><span class="keys"><kbd>R</kbd></span>maintenir pour recommencer le niveau <small>(vote en ligne)</small></div>
+          <div><span class="keys"><kbd>T</kbd></span>maintenir pour accélérer le temps <small>(mode ?debug)</small></div>
         </section>
       </div>
     </div>
@@ -91,17 +96,43 @@
   <div id="grade"></div>
   <div id="crosshair"></div>
   <div id="hint"></div>
-  <div id="botHud"></div>
-  <div id="netHud"></div>
   <div id="clockHud"></div>
   <div id="compass"><div class="marks"></div><div class="needle"></div></div>
-  <div id="milkHud"></div>
-  <div id="fireHud"></div>
+  <div id="rightHud">
+    <div id="fireHud"></div>
+    <div id="bagHud">
+      <div class="title">Sac commun de l’équipe</div>
+      <div class="slots">
+        <div id="bagMaterials"></div>
+        <div class="group">Sur toi</div>
+        <div class="slot" data-kind="matches"><kbd>1</kbd><svg viewBox="0 0 24 24"><path d="M6 19 17 8" stroke="#e8c48a" stroke-width="2.4" stroke-linecap="round"/><circle cx="18" cy="7" r="3" fill="#d2402a"/></svg><b></b><span>Allumettes</span></div>
+        <div class="slot" data-kind="hand"><svg viewBox="0 0 24 24">
+          <g class="torch"><path d="M8 21 13 10" stroke="#a5743f" stroke-width="2.6" stroke-linecap="round"/><path d="M14 2c3 3 4 5 2 8-1 1.5-4 1.5-5 0-1.5-2.5 1-4 3-8z" fill="#ff9a3c"/></g>
+          <g class="axe"><path d="M7 21 15 5" stroke="#a5743f" stroke-width="2.6" stroke-linecap="round"/><path d="M12 5l6-2 3 6-6 2z" fill="#c9ccd1" stroke="#6d7178" stroke-width="1"/></g>
+          <g class="plank"><path d="M3 15 19 6l2 3L5 18z" fill="#c9a46a" stroke="#5a3818" stroke-width="1.5" stroke-linejoin="round"/></g>
+          <g class="none"><circle cx="12" cy="12" r="7" stroke="#fff3d8" stroke-width="1.5" stroke-dasharray="3 3" fill="none"/></g>
+        </svg><b></b><span>Mains libres</span></div>
+        <div class="slot" data-kind="rope"><kbd>3</kbd><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6" stroke="#c9a46a" stroke-width="3" fill="none"/><ellipse cx="12" cy="12" rx="4.5" ry="3" stroke="#a8824a" stroke-width="2.5" fill="none"/></svg><b></b><span>Corde</span></div>
+        <div class="slot" data-kind="chock"><kbd>4</kbd><svg viewBox="0 0 24 24"><path d="M3 19h18L7 8z" fill="#a5743f" stroke="#5a3818" stroke-width="1.5" stroke-linejoin="round"/></svg><b></b><span>Cale</span></div>
+        <div class="slot" data-kind="milk"><kbd>5</kbd><svg viewBox="0 0 24 24"><path d="M8 9l2-4h4l2 4v11H8z" fill="#f4f1ea" stroke="#3f7fd0" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 13h8" stroke="#3f7fd0" stroke-width="2"/></svg><b></b><span>Lait</span></div>
+      </div>
+      <div id="bagActs"></div>
+    </div>
+  </div>
   <div id="goalHud"></div>
-  <div id="win"><h2>Wagon delivered!</h2><p>Time <b>0:00</b></p><p class="small">R: bring the wagon back to the farm and play again</p></div>
-  <div id="effortHud"><span>Sprint</span><div class="bar"><div class="fill"></div></div></div>
-  <div id="ropeHud"><span>Rope</span><div class="bar"><div class="fill"></div></div><b>35 m</b></div>
+  <div id="voteHud"></div>
+  <div id="workshopHud"></div>
+  <div id="win"><h2>Chariot livré !</h2><p>Temps <b>0:00</b></p><p class="small">R : ramener le chariot à la ferme et rejouer</p></div>
+  <div id="deathHud"></div>
+  <div id="effortHud"><span>Souffle</span><div class="bar"><div class="fill"></div></div></div>
+  <!-- One column: each line takes room only while shown, so none can cover another. -->
+  <div id="leftHud">
+    <div id="milkHud"></div>
+    <div id="netHud"></div>
+    <div id="botHud"></div>
+    <div id="healthHud"><span>Santé</span><div class="bar"><div class="fill"></div></div></div>
+  </div>
   <div id="fps"></div>
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/boot.js"></script>
 </body>
 </html>

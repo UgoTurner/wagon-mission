@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundHeight } from '../world/geography.js';
+import { groundHeight, surfaceHeight } from '../world/geography.js';
 
 const MAX_LENGTH = 35;
 // Pull of one farmer on the rope; going round a tree doubles it at the wagon (and halves its speed).
@@ -49,25 +49,13 @@ function createCoil(mat) {
   return coil;
 }
 
-// The coiled rope worn across the body like a sash, from one shoulder to the opposite hip.
-// Built in the character's unscaled body space; a few strands make the bundle look thick.
-function createSash(mat) {
-  const sash = new THREE.Group();
+// Where the rope leaves the body: an invisible loop across it, from one shoulder to the opposite hip.
+// The coil itself is not drawn on the farmer (the bag shows it). Built in the character's unscaled body space.
+function createSash() {
+  const sash = new THREE.Object3D();
   sash.position.set(0, 0.63, 0);
   sash.rotation.z = 0.62;
-  const strands = [];
-  for (let i = 0; i < 5; i++) {
-    // Oval loop: long across the body, short front to back, so it hugs the torso.
-    const geo = new THREE.TorusGeometry(0.37 + (i % 2) * 0.018, 0.028, 6, 48);
-    geo.scale(1, 0.76, 1);
-    const strand = new THREE.Mesh(geo, mat);
-    strand.rotation.set(Math.PI / 2, 0, (i - 2) * 0.03);
-    strand.position.y = (i - 2) * 0.016;
-    strand.castShadow = true;
-    sash.add(strand);
-    strands.push(strand);
-  }
-  return { sash, strands };
+  return sash;
 }
 
 // The rope item and its three uses: pick it up, tie it to the wagon (it pays out behind the farmer),
@@ -77,8 +65,9 @@ export function createRope(scene, start, wagon, trees, actors) {
   const coil = createCoil(mat);
   coil.position.set(start.x, groundHeight(start.x, start.z), start.z);
   scene.add(coil);
-  const { sash, strands } = createSash(mat);
-  sash.visible = false;
+  // Height the coil was put down from: on the bridge it lies on the deck, not in the river below.
+  let coilFrom = Infinity;
+  const sash = createSash();
   let used = 0;
 
   // The rope itself: a chain of thin cylinders laid along the rope's path.
@@ -152,7 +141,7 @@ export function createRope(scene, start, wagon, trees, actors) {
   const unwind = () => { state = 'tied'; tree = null; lastHands = null; };
   const unwindToCarried = () => { state = 'carried'; tree = null; lastHands = null; };
 
-  // E key: returns true when the rope used the key press. Only its holder can tie it or wind it.
+  // E: pick it up, then tie, wind or untie it. Returns true when the rope used the key press. Only its holder can.
   function interact(actor, p) {
     if (state === 'ground') {
       if (flat(p, coil.position) > 1.3) return false;
@@ -186,14 +175,17 @@ export function createRope(scene, start, wagon, trees, actors) {
   }
 
   function hint(actor, p) {
-    if (state === 'ground') return flat(p, coil.position) < 1.3 ? 'E: pick up the rope' : '';
+    if (state === 'ground') return flat(p, coil.position) < 1.3 ? 'E : ramasser la corde' : '';
     if (holder !== actor) return '';
-    if (state === 'carried') return closestAnchor(p).d < TIE_REACH ? 'E: tie the rope to the wagon' : '';
+    if (state === 'carried') return closestAnchor(p).d < TIE_REACH ? 'E : attacher la corde au chariot' : '';
     if (state === 'tied') {
-      if (closestAnchor(p).d < TIE_REACH * 0.8) return 'E: untie the rope';
-      return nearestTree(p) ? 'E: pass the rope round the tree' : '';
+      if (closestAnchor(p).d < TIE_REACH * 0.8) return 'E : détacher la corde';
+      return nearestTree(p) ? 'E : passer la corde autour de l’arbre' : '';
     }
-    if (state === 'pulley') return 'Walk away from the tree to haul  ·  E at the tree: unwind';
+    if (state === 'pulley') {
+      if (Math.hypot(p.x - tree.x, p.z - tree.z) - tree.r < TREE_REACH + 0.6) return 'E : dérouler la corde de l’arbre';
+      if (closestAnchor(p).d < TIE_REACH) return 'E : détacher la corde';
+    }
     return '';
   }
 
@@ -295,6 +287,14 @@ export function createRope(scene, start, wagon, trees, actors) {
     if (state !== 'pulley') wagon.rope.limit = null;
   }
 
+  // G, whatever the rope is tied to: it comes off the wagon and the tree and lies coiled at the farmer's
+  // feet. Walking back past the tree to untie it at the wagon is not possible while the rope holds.
+  function drop(actor, p) {
+    if (state === 'ground' || holder !== actor) return false;
+    releaseActor(actor, p);
+    return true;
+  }
+
   // The holder left: the rope comes off the wagon and lies coiled where they stood.
   function releaseActor(id, p) {
     if (state === 'ground' || holder !== id) return;
@@ -303,13 +303,14 @@ export function createRope(scene, start, wagon, trees, actors) {
     tree = null;
     lastHands = null;
     lastPull = 0;
-    coil.position.set(p.x, groundHeight(p.x, p.z), p.z);
+    coilFrom = (p.y ?? groundHeight(p.x, p.z)) + 0.5;
+    coil.position.set(p.x, surfaceHeight(p.x, p.z, coilFrom), p.z);
     wagon.rope.force = null;
     wagon.rope.limit = null;
     syncWorn();
   }
 
-  // Worn on the holder's body; nothing worn when that actor is not registered (yet).
+  // Follows the holder's body; on nobody when that actor is not registered (yet).
   function syncWorn() {
     const target = state !== 'ground' ? actors.get(holder) ?? null : null;
     if (target !== wornOn) {
@@ -317,7 +318,6 @@ export function createRope(scene, start, wagon, trees, actors) {
       wornOn = target;
       if (target) target.character.attach(sash);
     }
-    sash.visible = target !== null;
   }
 
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1), seg = new THREE.Vector3();
@@ -338,7 +338,7 @@ export function createRope(scene, start, wagon, trees, actors) {
   // Drawn from the holder's position: nothing in hand when that actor is not registered (yet).
   function update() {
     coil.visible = state === 'ground';
-    if (coil.visible) coil.position.y = groundHeight(coil.position.x, coil.position.z);
+    if (coil.visible) coil.position.y = surfaceHeight(coil.position.x, coil.position.z, coilFrom);
     syncWorn();
     const feet = wornOn?.position;
 
@@ -361,13 +361,11 @@ export function createRope(scene, start, wagon, trees, actors) {
       addStretch(far, near, 0, 2);
       addStretch(near, sashExit(), 0.18, 14);
     }
-    // Rope paid out so far; the sash thins out strand by strand as it unwinds.
+    // Rope paid out so far.
     if (feet) {
       used = state === 'tied' ? Math.min(MAX_LENGTH, flat(A, H))
         : state === 'pulley' ? Math.min(MAX_LENGTH, Math.hypot(A.x - tree.x, A.z - tree.z) + Math.hypot(H.x - tree.x, H.z - tree.z) - trunkRadius(tree)) : 0;
     }
-    const left = Math.max(1, Math.ceil(strands.length * (1 - used / MAX_LENGTH)));
-    strands.forEach((st, i) => { st.visible = i < left; });
     line.count = Math.min(SEGMENTS, Math.max(0, nPts - 1));
     for (let i = 0; i < line.count; i++) {
       const a = pts[i];
@@ -384,7 +382,7 @@ export function createRope(scene, start, wagon, trees, actors) {
     tree: tree ? trees.indexOf(tree) : null,
     // JSON has no Infinity: null stands for "no slack taken in yet".
     taken: Number.isFinite(taken) ? taken : null,
-    coil: { x: coil.position.x, z: coil.position.z },
+    coil: { x: coil.position.x, z: coil.position.z, from: Number.isFinite(coilFrom) ? coilFrom : null },
   });
 
   function applySnapshot(s) {
@@ -395,12 +393,13 @@ export function createRope(scene, start, wagon, trees, actors) {
     if (state === 'pulley' && !tree) state = 'tied';
     taken = s.taken ?? Infinity;
     if (state !== 'pulley') lastHands = null;
-    coil.position.set(s.coil.x, groundHeight(s.coil.x, s.coil.z), s.coil.z);
+    coilFrom = Number.isFinite(s.coil.from) ? s.coil.from : Infinity;
+    coil.position.set(s.coil.x, surfaceHeight(s.coil.x, s.coil.z, coilFrom), s.coil.z);
     syncWorn();
   }
 
   return {
-    interact, hint, holding, limitFeet, pullFrom, beginFrame, update, releaseActor, snapshot, applySnapshot,
+    interact, drop, hint, holding, limitFeet, pullFrom, beginFrame, update, releaseActor, snapshot, applySnapshot,
     get holder() { return holder; },
     get state() { return state; },
     // Metres of rope still coiled on this actor, or null when they do not have it.

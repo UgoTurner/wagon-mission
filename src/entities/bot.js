@@ -6,14 +6,14 @@ const WALK = 3.6;
 const RUN = 6.5;
 const REACH = 0.7;
 
-// Orders on the number keys.
-export const BOT_ORDERS = {
-  Digit1: { id: 'auto', label: 'Auto: follows you and helps at the wagon' },
-  Digit2: { id: 'push', label: 'Pushes the wagon forward' },
-  Digit3: { id: 'pull', label: 'Pulls the wagon by the drawbar' },
-  Digit4: { id: 'wait', label: 'Waits here' },
-  Digit5: { id: 'follow', label: 'Follows you, hands off the wagon' },
-};
+// Tab cycles through the orders, in this order.
+export const BOT_ORDERS = [
+  { id: 'auto', label: 'Auto : te suit et aide au chariot' },
+  { id: 'push', label: 'Pousse le chariot' },
+  { id: 'pull', label: 'Tire le chariot par le timon' },
+  { id: 'wait', label: 'Attend ici' },
+  { id: 'follow', label: 'Te suit sans toucher au chariot' },
+];
 
 // A helper farmer: tags along behind the player, and whenever the player works the wagon (pushing,
 // pulling or hauling on the rope) runs to the free handle and puts their back into it the same way.
@@ -147,18 +147,12 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     pos.z += vel.z * dt;
 
     // Run over by the wagon: same tumble as the player.
-    const wv = wagon.velocity();
-    if (stun <= 0 && wv.length() > 0.6) {
-      for (const c of wagon.colliders()) {
-        const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz);
-        if (d < c.r + 0.45 && dx * wv.x + dz * wv.y > 0) {
-          vel.set((dx / d) * 4 + wv.x, 5.5, (dz / d) * 4 + wv.y);
-          grounded = false;
-          stun = 1.6;
-          character.tumble();
-          break;
-        }
-      }
+    const hit = stun <= 0 ? wagon.knock(pos.x, pos.z) : null;
+    if (hit) {
+      vel.set(hit.x, hit.y, hit.z);
+      grounded = false;
+      stun = 1.6;
+      character.tumble();
     }
     for (const c of obstacles) {
       const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), min = c.r + 0.35;
@@ -197,5 +191,5 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     drive = 0;
   }
 
-  return { update, command, release, position: pos, get grip() { return grip; }, get order() { return order; } };
+  return { update, command, release, position: pos, get grip() { return grip; }, get order() { return order; }, get helps() { return order !== 'wait' && order !== 'follow'; } };
 }

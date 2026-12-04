@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, riverDistance, noise2, cloverAmount, rockyGround, peakAmount, WORLD_SIZE, TERRAIN_SEG, RIVER_HALF_WIDTH, smoothstep } from './geography.js';
+import { heightAt, riverDistance, noise2, cloverAmount, rockyGround, aridGround, peakAmount, WORLD_SIZE, TERRAIN_SEG, RIVER_HALF_WIDTH, smoothstep } from './geography.js';
 
 export function createTerrain() {
   const seg = TERRAIN_SEG;
@@ -19,6 +19,8 @@ export function createTerrain() {
   const stone = new THREE.Color('#8c877c');
   const scree = new THREE.Color('#6f6a62');
   const snow = new THREE.Color('#f2f5f8');
+  const earth = new THREE.Color('#7d6146');
+  const earthDark = new THREE.Color('#5c4835');
   const c = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -31,10 +33,13 @@ export function createTerrain() {
     c.copy(grassA).lerp(grassB, n).lerp(grassC, n2 * 0.5);
     c.lerp(hill, smoothstep(12, 35, y));
     c.lerp(clover, cloverAmount(x, z) * 0.75);
-    // The way north: grey stones on the valley floor, bare rock up the peaks, snow on their tops.
+    // The way north: brown earth everywhere, patches of grey stone on the valley floor, bare rock up the
+    // peaks, snow on their tops.
+    const arid = aridGround(x, z);
+    if (arid > 0) c.lerp(earth.clone().lerp(earthDark, n2), arid);
     const rock = rockyGround(x, z);
     if (rock > 0) {
-      c.lerp(stone.clone().lerp(scree, n2), rock * (0.75 + 0.25 * n));
+      c.lerp(stone.clone().lerp(scree, n2), rock * smoothstep(0.25, 0.75, n * 0.7 + n2 * 0.5));
       c.lerp(snow, smoothstep(78, 96, y + n * 10) * smoothstep(0.3, 0.5, peakAmount(x, z)));
     }
 

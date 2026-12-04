@@ -46,14 +46,17 @@ function sample(h) {
 // Sun height the gloom pulls the looks towards.
 const NIGHT_Y = -0.35;
 
+// The pass's gloom turns the sky to a storm, not to night: the clock may say noon there.
+const STORM = { zenith: new THREE.Color('#16181d'), mid: new THREE.Color('#23262c'), horizon: new THREE.Color('#30333a') };
+
 const POLLEN_DAY = new THREE.Color('#ffe08a'), POLLEN_NIGHT = new THREE.Color('#c6ff5e');
 
 // Moves the sun across the sky and re-lights everything for the time of day: sky, fog, sun/moonlight,
 // ambient, clouds, water, grass, fur, leaf glow; at night the pollen turns into fireflies and the mill
 // lantern comes on.
-export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, uniforms, pollen, butterflies, lantern }) {
+export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, uniforms, pollen, butterflies, lantern, fastForward = false }) {
   let time = 0.36; // late morning
-  let nightGlow = 0;
+  let nightGlow = 0, skyGlow = 0;
   let fast = false;
   const lightDir = new THREE.Vector3();
   const moonDir = new THREE.Vector3();
@@ -70,8 +73,11 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     for (const m of mats) if (m.emissive && m.emissive.getHex() !== 0 && m !== clouds.userData.material && !glowing.some((g) => g.m === m)) glowing.push({ m, base: m.emissiveIntensity });
   });
 
-  addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement)) fast = true; });
-  addEventListener('keyup', (e) => { if (e.code === 'KeyT') fast = false; });
+  // T fast-forwards the clock (testing only: at night it calls the wolves).
+  if (fastForward) {
+    addEventListener('keydown', (e) => { if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement)) fast = true; });
+    addEventListener('keyup', (e) => { if (e.code === 'KeyT') fast = false; });
+  }
 
   // gloom: 0..1 darkening of this client's view only; sun, moon and shadows follow the real time.
   function update(dt, gloom = 0) {
@@ -84,6 +90,12 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     const azimuth = THREE.MathUtils.degToRad(215) + (time - 0.5) * Math.PI * 1.4;
     sunDir.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth));
     moonDir.copy(sunDir).negate();
+    // The real sky first (sample() fills one shared object): stars and aurora only when it is night.
+    const real = sample(sunDir.y);
+    skyGlow = real.glow;
+    const storm = gloom * (1 - real.glow);
+    for (const n of ['zenith', 'mid', 'horizon']) skyU[`u${n[0].toUpperCase()}${n.slice(1)}`].value.copy(real[n]).lerp(STORM[n], storm);
+    skyU.uNight.value = real.glow;
     const look = sample(Math.min(sunDir.y, THREE.MathUtils.lerp(sunDir.y, NIGHT_Y, gloom)));
 
     // The key light is the sun by day and the moon by night; it never dips below a low angle so
@@ -101,11 +113,7 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     scene.fog.color.copy(look.fog);
     scene.fog.near = look.fogNear;
     scene.fog.far = look.fogFar;
-    skyU.uZenith.value.copy(look.zenith);
-    skyU.uMid.value.copy(look.mid);
-    skyU.uHorizon.value.copy(look.horizon);
     skyU.uMoon.value.copy(moonDir);
-    skyU.uNight.value = look.glow;
     nightGlow = look.glow;
     skyU.uTime.value += dt;
     uniforms.uDayLight.value.copy(look.day);
@@ -147,6 +155,8 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     get isNight() { return sunDir.y < 0; },
     // 0 by day, 1 at full night (also 0.3 at sunrise/sunset).
     get night() { return nightGlow; },
+    // The same without this client's gloom: the real sky, the same for every player.
+    get skyNight() { return skyGlow; },
     // 0..1 through the day (0.25 sunrise, 0.5 noon, 0.75 sunset).
     get time() { return time; },
     set time(v) { time = v; },

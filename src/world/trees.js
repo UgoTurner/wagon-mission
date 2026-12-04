@@ -109,7 +109,8 @@ function taperedTube(points, r0, r1, rng, { segs = 10, radial = 10, flare = 0, f
     const r = radiusAt(t);
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;
-      const k = bumps[j % radial] * (1 + 0.05 * Math.sin(t * 9 + j * 1.7));
+      // j % radial: the closing vertex must match the first one, or the seam splits open.
+      const k = bumps[j % radial] * (1 + 0.05 * Math.sin(t * 9 + (j % radial) * 1.7));
       v.copy(N[i]).multiplyScalar(Math.cos(a) * r * k).addScaledVector(B[i], Math.sin(a) * r * k).add(P);
       pos.push(v.x, v.y, v.z);
       uv.push((j / radial) * uRepeat, (t * length) / 2.2);
@@ -235,14 +236,83 @@ function growOak(rng, groundLocal) {
   }
   branch(top.clone(), new THREE.Vector3((rng() - 0.5) * 0.3, 1, (rng() - 0.5) * 0.3).normalize(), 4, baseR * 0.4, 2);
 
-  return { wood: BufferGeometryUtils.mergeGeometries(parts), clusters, trunkR: baseR };
+  const wood = BufferGeometryUtils.mergeGeometries(parts);
+  paintMoss(wood);
+  return { wood, clusters, trunkR: baseR };
+}
+
+// Cheap value noise from a hash: patchy moss without touching the tree's rng (shapes stay the same).
+const hash3 = (x, y, z) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); };
+function patch(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const s = (t) => t * t * (3 - 2 * t);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => hash3(ix + dx, iy + dy, iz + dz);
+  return lerp(
+    lerp(lerp(c(0, 0, 0), c(1, 0, 0), s(fx)), lerp(c(0, 1, 0), c(1, 1, 0), s(fx)), s(fy)),
+    lerp(lerp(c(0, 0, 1), c(1, 0, 1), s(fx)), lerp(c(0, 1, 1), c(1, 1, 1), s(fx)), s(fy)), s(fz));
+}
+
+// Vertex colours over the bark: damp dark wood at the foot, moss climbing the lower trunk on one side
+// and lying on the tops of the big limbs, pale lichen here and there.
+const MOSS = new THREE.Color('#8fb24a'), DAMP = new THREE.Color('#7a6d60'), LICHEN = new THREE.Color('#d7dcc4');
+function paintMoss(geo) {
+  const pos = geo.attributes.position, nrm = geo.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  const { smoothstep } = THREE.MathUtils;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), ny = nrm.getY(i), nx = nrm.getX(i);
+    const p = patch(x * 1.6, y * 1.6, z * 1.6) * 0.65 + patch(x * 5, y * 5, z * 5) * 0.35;
+    c.setRGB(1, 1, 1);
+    c.lerp(DAMP, (1 - smoothstep(y, -0.3, 0.6)) * 0.6);
+    // Moss favours one side of the trunk (the shaded one) and thins out with height.
+    const low = (1 - smoothstep(y, 0.2, 2.2)) * (0.55 + 0.45 * -nx);
+    // On limbs it settles on the upper faces only.
+    const top = y > 3 ? smoothstep(ny, 0.45, 0.85) * 0.9 : 0;
+    const moss = smoothstep(p * Math.max(low, top) * 1.2 + (p - 0.5) * 0.4, 0.26, 0.48);
+    c.lerp(MOSS, moss * 0.9);
+    const lichen = smoothstep(patch(x * 7 + 9, y * 7, z * 7), 0.78, 0.84) * (y > 0.8 ? 0.55 : 0);
+    c.lerp(LICHEN, lichen * (1 - moss));
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+}
+
+// A few mushrooms in the roots: cap, gills and stem, merged into one mesh for every tree.
+const CAP_COLORS = ['#b5562f', '#c9a571', '#8f5a35'];
+function mushrooms(rng, tree, trunkR, groundLocal, out) {
+  const n = rng() < 0.55 ? 2 + Math.floor(rng() * 4) : 0;
+  const a0 = rng() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
+    const a = a0 + (rng() - 0.5) * 1.4, d = trunkR * (1.05 + rng() * 0.5);
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.6 + rng() * 0.7;
+    const y = groundLocal(x, z);
+    const stem = new THREE.CylinderGeometry(0.025 * s, 0.035 * s, 0.12 * s, 7).translate(0, 0.06 * s, 0);
+    const cap = new THREE.SphereGeometry(0.08 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.7, 1).translate(0, 0.11 * s, 0);
+    const gills = new THREE.CircleGeometry(0.075 * s, 10).rotateX(Math.PI / 2).translate(0, 0.112 * s, 0);
+    const m = new THREE.Matrix4().makeRotationY(rng() * 6.28).premultiply(new THREE.Matrix4().makeRotationZ((rng() - 0.5) * 0.3))
+      .setPosition(x, y - 0.01, z).premultiply(tree.matrixWorld);
+    const capColor = new THREE.Color(CAP_COLORS[Math.floor(rng() * CAP_COLORS.length)]);
+    for (const [g, col] of [[stem, new THREE.Color('#ece3cf')], [cap, capColor], [gills, new THREE.Color('#d9c6a6')]]) {
+      const geo = g.toNonIndexed();
+      geo.deleteAttribute('uv');
+      geo.applyMatrix4(m);
+      const cols = new Float32Array(geo.attributes.position.count * 3);
+      for (let k = 0; k < cols.length; k += 3) cols.set([col.r, col.g, col.b], k);
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      out.push(geo);
+    }
+  }
 }
 
 export function createTrees(spots, uniforms) {
   const group = new THREE.Group();
   const colliders = [];
   const barkMap = barkTexture();
-  const bark = new THREE.MeshStandardMaterial({ map: barkMap, bumpMap: barkMap, bumpScale: 3, roughness: 0.95 });
+  const bark = new THREE.MeshStandardMaterial({ map: barkMap, bumpMap: barkMap, bumpScale: 3, roughness: 0.95, vertexColors: true });
+  const shrooms = [];
 
   const shadowProxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const leafInstances = [];
@@ -285,6 +355,8 @@ export function createTrees(spots, uniforms) {
     const crownSize = crown.getSize(new THREE.Vector3()).length() * 0.5 + 2;
 
     const dir = new THREE.Vector3(), p = new THREE.Vector3();
+    // Each tree its own shade of green, a touch warmer or cooler than its neighbours.
+    const treeHue = (mulberry32(7000 + i)() - 0.5) * 0.04;
     for (const cl of oak.clusters) {
       const n = Math.round(cl.r * cl.r * 8.5);
       for (let k = 0; k < n; k++) {
@@ -300,15 +372,22 @@ export function createTrees(spots, uniforms) {
           n: nrm,
           shade: THREE.MathUtils.clamp(0.25 + depth * 0.35 + outer * 0.3 + nrm.y * 0.25, 0, 1),
           s: (2.4 + rng() * 1.1) * scale,
-          hue: rng(),
+          hue: rng(), treeHue,
           rot: [rng() * 6.28, rng() * 6.28, rng() * 6.28],
         });
       }
     }
     colliders.push({ x: s.x, z: s.z, r: oak.trunkR * scale + 0.3 });
+    mushrooms(mulberry32(9000 + i * 31), tree, oak.trunkR, groundLocal, shrooms);
   });
 
   group.add(buildLeafMesh(leafInstances, leafMaterial(uniforms)));
+  if (shrooms.length) {
+    const mesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(shrooms), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
 
   return { group, colliders };
 }
@@ -435,7 +514,7 @@ export function buildLeafMesh(leafInstances, leafMat, palette = { light: '#f2f9c
     q.setFromEuler(e);
     sc.setScalar(l.s);
     leaves.setMatrixAt(i, m4.compose(l.p, q, sc));
-    col.copy(dark).lerp(light, l.shade).offsetHSL((l.hue - 0.5) * 0.035, 0, 0);
+    col.copy(dark).lerp(light, l.shade).offsetHSL((l.hue - 0.5) * 0.035 + (l.treeHue ?? 0), 0, 0);
     leaves.setColorAt(i, col);
     normals.set([l.n.x, l.n.y, l.n.z], i * 3);
   });

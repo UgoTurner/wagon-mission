@@ -11,7 +11,7 @@ const now = () => performance.now() / 1000;
 // farmer, sends its pose and plays the host's world back. Items are the host's too: a guest's E goes to
 // the host, which runs it and sends every item's state back in the world.
 // items: { name: module with snapshot() / applySnapshot(s) / optional setRemote(on) }.
-export function createSync({ session, wagon, levels, dayNight, player, bot, remote, actors, interactions, items, setFarmers, onHostLost }) {
+export function createSync({ session, wagon, levels, dayNight, player, bot, remote, actors, interactions, items, health, wolves, onHostLost, onVote = () => {} }) {
   const wagonBuffer = createBuffer();
   let sendIn = 0, botActive = true, hostLost = false;
 
@@ -29,6 +29,8 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
     type: MSG.WORLD, t: now(), wagon: wagon.snapshot(), levels: levels.snapshot(), clock: dayNight.time,
     farmers: [...remote.poses(), { id: session.selfId, ...ownPose() }],
     items: itemsSnapshot(),
+    health: health?.snapshot(),
+    wolves: wolves?.snapshot(),
   });
 
   // The protocol only checks that items is an object: each part is applied on its own, so one bad or
@@ -44,6 +46,8 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
 
   // Everyone in the roster but us gets a farmer; anyone gone loses theirs.
   function syncRoster(players) {
+    players.forEach((p) => health?.join(p.id));
+    health?.ids().forEach((id) => { if (!players.some((p) => p.id === id)) health.leave(id); });
     const others = players.filter((p) => p.id !== session.selfId);
     for (const p of others) remote.upsert(p.id, p);
     for (const id of remote.ids()) if (!others.some((p) => p.id === id)) remote.remove(id);
@@ -53,7 +57,6 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
       botActive = alone;
       if (!alone) bot.release();
     }
-    setFarmers(players.length + (botActive ? 1 : 0));
   }
 
   // In just behind the wagon, a little to the side.
@@ -72,21 +75,36 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
     levels.applySnapshot(m.levels);
     dayNight.time = m.clock;
     applyItems(m.items);
+    if (m.health) health?.applySnapshot(m.health);
+    if (m.wolves) wolves?.applySnapshot(m.wolves, t);
     for (const f of m.farmers) if (f.id !== session.selfId) remote.receivePose(f.id, t, f);
   }
 
-  // A guest's E press, run here as that guest's actor.
+  // A guest's E or bag key press, run here as that guest's actor.
   function act(from, m) {
     const last = remote.lastPose(from);
     if (!last || Math.hypot(m.x - last.x, m.y - last.y, m.z - last.z) > ACT_REACH) return;
-    interactions.use(from, m, m.facing);
+    interactions.use(from, m, m.facing, m.key ?? 0);
   }
+
+  // The workshop reads the crafter's own position: nothing to check here.
+  function crafting(from, m) {
+    if (m.cancel) items.workshop?.cancel(from);
+    else items.workshop?.start(from, m.upgrade);
+  }
+  const craftRequest = (m) => {
+    if (session.role === 'guest') session.send({ type: MSG.CRAFT, ...m });
+    else crafting(actors.self, m);
+  };
 
   // Whatever a leaving guest held drops where they last stood.
   function left(id) {
     const last = remote.lastPose(id) ?? actors.get(id)?.position;
     if (session.role === 'host' && last) interactions.releaseActor(id, { x: last.x, y: last.y, z: last.z });
+    // Nothing to drop without a position, but a workshop press must not stay in the snapshots.
+    else if (session.role === 'host') items.workshop?.releaseActor(id);
     remote.remove(id);
+    health?.leave(id);
   }
 
   session.on('roster', syncRoster);
@@ -94,6 +112,8 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
   session.on('message', (m, from) => {
     if (session.role === 'host' && m.type === MSG.POSE) remote.receivePose(from, now(), m);
     else if (session.role === 'host' && m.type === MSG.ACT) act(from, m);
+    else if (session.role === 'host' && m.type === MSG.VOTE) onVote(from);
+    else if (session.role === 'host' && m.type === MSG.CRAFT) crafting(from, m);
     else if (session.role === 'guest' && m.type === MSG.WORLD) applyWorld(m, now());
   });
   session.on('hostLost', () => { hostLost = true; onHostLost(); });
@@ -106,6 +126,7 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
     if (solo === session.selfId) return;
     interactions.releaseActor(solo, player.position);
     actors.remove(solo);
+    health?.leave(solo);
     actors.setSelf(session.selfId);
     if (local) actors.set(session.selfId, local);
   }
@@ -139,10 +160,10 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
     else session.send({ type: MSG.POSE, ...ownPose() });
   }
 
-  // E pressed here: the host (or solo) runs it, a guest asks the host.
-  function use(pos, facing) {
-    if (session.role === 'guest') session.send({ type: MSG.ACT, x: pos.x, y: pos.y, z: pos.z, facing });
-    else interactions.use(actors.self, pos, facing);
+  // E or a bag key pressed here: the host (or solo) runs it, a guest asks the host.
+  function use(pos, facing, key = 0) {
+    if (session.role === 'guest') session.send({ type: MSG.ACT, x: pos.x, y: pos.y, z: pos.z, facing, key });
+    else interactions.use(actors.self, pos, facing, key);
   }
 
   // Run by whoever runs the wagon, after the farmers moved: the rope's force from its holder's haul,
@@ -162,13 +183,20 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
 
   return {
     begin, update, use, pullRope,
+    craft: (upgrade) => craftRequest({ upgrade }),
+    cancelCraft: () => craftRequest({ cancel: true }),
+    // R pressed here: the host counts it, a guest sends it.
+    voteRestart() { if (session.role === 'guest') session.send({ type: MSG.VOTE }); else onVote(actors.self); },
+    // Back in beside the wagon (a dead farmer at the next level).
+    // A guest's own wagon still eases towards the host's: stand by where the host says it is.
+    respawn: () => spawnByWagon(session.role === 'guest' && lastWagon ? lastWagon : wagon.snapshot()),
     get botActive() { return botActive; },
     get status() {
-      if (hostLost) return 'Host left the game · back to the lobby…';
+      if (hostLost) return 'L’hôte a quitté la partie · retour au salon…';
       const n = `${session.players.length}/${MAX_PLAYERS}`;
-      if (session.role === 'host') return `Hosting · code ${session.code} · ${n}`;
+      if (session.role === 'host') return `Tu héberges · code ${session.code} · ${n}`;
       if (session.role !== 'guest') return '';
-      return wagonBuffer.stale(now()) ? `Host paused… · ${session.code}` : `In game ${session.code} · ${n}`;
+      return wagonBuffer.stale(now()) ? `Hôte en pause… · ${session.code}` : `En partie ${session.code} · ${n}`;
     },
   };
 }
