@@ -12,7 +12,7 @@ function setup({ nails = 2, strips = 1, tyre = 0 } = {}) {
   const a = { x: 1, z: 0 }, b = { x: 0, z: 1 };
   const actors = new Map([['a', { position: a }], ['b', { position: b }]]);
   const dead = new Set();
-  const workshop = createWorkshop({ wagon, bag, actors, health: { alive: (id) => !dead.has(id) } });
+  const workshop = createWorkshop({ wagon, store: bag, actors, health: { alive: (id) => !dead.has(id) } });
   return { bag, wagon, a, b, dead, actors, workshop };
 }
 
@@ -101,11 +101,11 @@ test('offers describe each upgrade for the screen', () => {
   const { workshop } = setup({ nails: 3, strips: 0, tyre: 2 });
   assert.deepEqual(workshop.offers('a'), [{
     id: 'tyre', name: 'Tires', done: 'fitted', level: 2, max: 4,
-    cost: [{ kind: 'nails', name: 'Clous', need: 2, have: 3 }, { kind: 'strips', name: 'Caoutchouc', need: 1, have: 0 }],
+    cost: [{ kind: 'nails', name: 'Nails', need: 2, have: 3 }, { kind: 'strips', name: 'Rubber', need: 1, have: 0 }],
     canMake: false, progress: null, others: [], failed: null,
   }, {
     id: 'headlight', name: 'Headlight', done: 'installed', level: 0, max: 1,
-    cost: [{ kind: 'bulb', name: 'Ampoule', need: 1, have: 0 }, { kind: 'flashlight', name: 'Vieille lampe torche', need: 1, have: 0 }, { kind: 'battery', name: 'Batterie', need: 1, have: 0 }],
+    cost: [{ kind: 'bulb', name: 'Bulb', need: 1, have: 0 }, { kind: 'flashlight', name: 'Old flashlight', need: 1, have: 0 }, { kind: 'battery', name: 'Battery', need: 1, have: 0 }],
     canMake: false, progress: null, others: [], failed: null,
   }]);
 });
