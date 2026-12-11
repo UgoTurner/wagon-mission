@@ -87,6 +87,32 @@ export function createWagon(scene, start, obstacles) {
   // Put down by a teleport, the wagon stays where it is until a farmer or the rope takes it: after a
   // fall it lands on the sloping bank, where it would roll straight back onto the bridge.
   let parked = false;
+  // The body rocks on the bumps of the way, harder on stones and at speed, and nods as the wagon starts
+  // or stops. Looks only: each client shakes its own.
+  const sway = { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, next: 0, lastV: 0, jolt: 0 };
+  // A damped spring back to rest.
+  function settle(k, kV, dt) {
+    sway[kV] += (-sway[k] * 110 - sway[kV] * 9) * dt;
+    sway[k] = THREE.MathUtils.clamp(sway[k] + sway[kV] * dt, -0.07, 0.07);
+  }
+  function updateSway(dt) {
+    const speed = Math.abs(state.v);
+    if (speed > 0.15 && (sway.next -= speed * dt) <= 0) {
+      const rough = wheelSpots.reduce((sum, _, i) => { const q = wheelAt(i); return sum + roughness(q.x, q.y); }, 0) / 4;
+      sway.next = (0.35 + Math.random() * 0.9) / (1 + rough * 2);
+      const hit = Math.min(1, (0.25 + rough * 1.2) * (0.4 + speed * 0.5));
+      sway.rollV += (Math.random() - 0.5) * 1.1 * hit;
+      sway.pitchV += (Math.random() - 0.5) * 0.5 * hit;
+      sway.heaveV += 0.4 * hit;
+      sway.jolt = Math.max(sway.jolt, hit);
+    }
+    sway.pitchV -= THREE.MathUtils.clamp(state.v - sway.lastV, -0.5, 0.5) * 2;
+    sway.lastV = state.v;
+    settle('roll', 'rollV', dt);
+    settle('pitch', 'pitchV', dt);
+    settle('heave', 'heaveV', dt);
+    sway.jolt = Math.max(0, sway.jolt - dt * 3);
+  }
   const overWater = (q) => groundHeight(q.x, q.y) < WATER_LEVEL - 0.15;
 
   // Three circles along the bed stand in for the wagon in collisions.
@@ -142,7 +168,8 @@ export function createWagon(scene, start, obstacles) {
     const right = (g(t, w.frontAxleZ) + g(t, w.rearAxleZ)) / 2;
     root.position.set(pos.x, (front + rear) / 2 - 0.02, pos.y);
     root.rotation.y = state.yaw;
-    w.cart.rotation.set(-Math.atan2(front - rear, wheelbase), 0, Math.atan2(right - left, t * 2));
+    w.cart.rotation.set(-Math.atan2(front - rear, wheelbase) + sway.pitch, 0, Math.atan2(right - left, t * 2) + sway.roll);
+    w.cart.position.y = Math.max(0, sway.heave) * 0.6;
     w.frontAxle.rotation.y = state.steer;
     const tyres = tyredWheels(state.upgrades.tyre);
     wheelMesh.forEach((wh, i) => { wh.band.visible = tyres[i]; });
@@ -177,6 +204,7 @@ export function createWagon(scene, start, obstacles) {
     if (fall) { updateFall(dt); return; }
     if (remote) {
       for (const wh of w.wheels) wh.spin.rotation.z += (wh.sign * state.v * dt) / wh.r;
+      updateSway(dt);
       place();
       return;
     }
@@ -233,6 +261,7 @@ export function createWagon(scene, start, obstacles) {
       state.v = 0;
     } else if (blocked(p, yaw)) {
       // Thud against the obstacle: a small bounce back.
+      if (Math.abs(state.v) > 0.3) sway.jolt = 1;
       state.v *= -0.15;
     } else if (jams(p, yaw)) {
       state.v = 0;
@@ -255,6 +284,7 @@ export function createWagon(scene, start, obstacles) {
     barVel += ((target - barPitch) * 90 - barVel * 9) * dt;
     barPitch += barVel * dt;
     if (!pulling && barPitch > w.barRest) { barPitch = w.barRest; barVel *= -0.35; }
+    updateSway(dt);
     place();
   }
 
@@ -330,6 +360,7 @@ export function createWagon(scene, start, obstacles) {
     barVel = 0;
     fall = null;
     parked = true;
+    Object.assign(sway, { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, lastV: 0, jolt: 0 });
     // A rope wound round a tree back where the wagon was must let go (see rope.beginFrame).
     rope.limit = null;
     rope.moved = true;
@@ -377,5 +408,7 @@ export function createWagon(scene, start, obstacles) {
   // two lanes of planks (over the water): they keep their footing on the wagon they hold.
   const standOn = (x, z) => (bridge?.inZone(x, z) ? bridge.deckY : null);
 
-  return { root, headlight, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, knock, velocity, state, upgrade: (id) => { if (Object.hasOwn(UPGRADES, id)) state.upgrades[id] = Math.min(UPGRADES[id].max, state.upgrades[id] + 1); }, get jammed() { return jammed; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
+  return { root, headlight, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, knock, velocity, state, upgrade: (id) => { if (Object.hasOwn(UPGRADES, id)) state.upgrades[id] = Math.min(UPGRADES[id].max, state.upgrades[id] + 1); }, get jammed() { return jammed; },
+    // 0..1: how hard the last bump or thud was, fading in a third of a second (for the camera).
+    get jolt() { return sway.jolt; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
 }

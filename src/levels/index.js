@@ -17,6 +17,9 @@ import { seg } from './route.js';
 //   fallbackNear?, swarm? }, kinds being the catalogue's materials, honey, box and branch.
 // - branchesAlong: the fire's own branches are spread along this level's route.
 // - milk(map): [{ x, z }]: where its cartons of milk lie, put back on each (re)start of the level.
+// - mood: { light: [r, g, b], fog: [r, g, b], chill? }: this level's tint on the sunlight and on the air, so
+//   each stage of the journey has its own light whatever the hour; chill (0..1): how cold the air is, for
+//   the farmers' breath (the night's own cold by default).
 // - wolves: the pack hunts here at night and in the gloom; health and bag always shown.
 // - status(hud): extra text for the goal line.
 // - enter(items, { restart }): on every (re)start of the level.

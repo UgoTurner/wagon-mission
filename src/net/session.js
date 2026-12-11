@@ -37,8 +37,9 @@ export function createSession({ createPeer = trystero, timeoutMs = 20000, silent
   }
 
   const rosterMsg = () => ({ type: MSG.ROSTER, players });
+  // msg: the message for everyone, or a function giving each guest (by id) its own.
   function broadcast(msg) {
-    for (const conn of guests.values()) conn.send(msg);
+    for (const [id, conn] of guests) conn.send(typeof msg === 'function' ? msg(id) : msg);
   }
   function rosterChanged() {
     broadcast(rosterMsg());

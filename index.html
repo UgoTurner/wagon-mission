@@ -61,11 +61,15 @@
   <div id="lobby">
     <div id="lobbyChars"><div class="section">Choose your character</div><div id="lobbySkins" class="skins"></div></div>
     <div class="panel">
-      <h1 class="sign">Wagon Mission</h1>
-      <p class="tagline" style="margin-top: 16px">Haul the wagon north to the mountains, together.</p>
+      <header>
+        <h1 class="sign">Wagon Mission</h1>
+        <p class="tagline">Haul the wagon north to the mountains, together.</p>
+      </header>
       <label><span class="section">Your name</span><input id="lobbyName" maxlength="14" placeholder="Farmer" autocomplete="off" spellcheck="false" /></label>
-      <div class="section"><span>Players</span><span id="lobbyCount"></span></div>
-      <ul id="lobbyPlayers"></ul>
+      <div>
+        <div class="section"><span>Players</span><span id="lobbyCount"></span></div>
+        <ul id="lobbyPlayers"></ul>
+      </div>
       <button id="lobbyPlay" type="button">Play</button>
       <div id="lobbyOnline">
         <div class="section"><span>Play with friends</span></div>
@@ -76,9 +80,16 @@
         </div>
         <p id="lobbyNetMsg"><span></span><button id="lobbyCopy" type="button">Copy</button></p>
       </div>
+      <div id="lobbyGraphics"><span class="section">Graphics</span><div class="row"><button type="button" data-quality="low">Low</button><button type="button" data-quality="medium">Medium</button><button type="button" data-quality="high">High</button><button type="button" id="lobbyGraphicsOpen">Custom…</button></div></div>
       <p class="note">Drag the character to rotate it · Press Esc in game to see the controls</p>
     </div>
   </div>
+  <dialog id="lobbyGraphicsMore">
+    <h2>Graphics</h2>
+    <p class="lead">Tune the game to your machine. Changes apply at once.</p>
+    <div class="rows"></div>
+    <form method="dialog"><button>Done</button></form>
+  </dialog>
   <div id="overlay" class="hidden">
     <div class="card">
       <h1 class="sign">Wagon Mission</h1>
@@ -91,7 +102,6 @@
           <div><span class="keys"><kbd class="wide">Shift</kbd></span>sprint <small>(uses stamina)</small></div>
           <div><span class="keys"><kbd class="wide">Space</kbd></span>jump</div>
           <div><span class="keys"><kbd class="wide">Mouse</kbd></span>look around · scroll wheel: zoom</div>
-          <div><span class="keys"><kbd>V</kbd></span>first / third person view</div>
         </section>
         <section>
           <h3>Wagon</h3>
@@ -125,7 +135,6 @@
     </div>
   </div>
   <div id="grade"></div>
-  <div id="crosshair"></div>
   <div id="hint"></div>
   <div id="clockHud"></div>
   <div id="compass"><div class="marks"></div><div class="needle"></div></div>

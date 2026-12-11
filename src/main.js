@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { heightAt, groundHeight, inPlay, gloomAt, shadeAt, WATER_LEVEL } from './world/geography.js';
 import { SKY_HORIZON } from './world/sky.js';
 import { createRenderer } from './core/renderer.js';
+import { createPost } from './core/post.js';
+import { createGraphicsMenu } from './ui/graphics.js';
 import { createLighting } from './core/lighting.js';
 import { createWorld } from './world/index.js';
 import { createBridge } from './world/bridge.js';
@@ -12,7 +14,9 @@ import { createHowls } from './audio/howls.js';
 import { createPlayer } from './entities/player.js';
 import { createWagon } from './entities/wagon.js';
 import { createBot, BOT_ORDERS } from './entities/bot.js';
-import { createCharacter, SKINS } from './entities/character.js';
+import { createCharacter, updateFurDetail, setChill, SKINS } from './entities/character.js';
+import { dropSmallShadows } from './core/shadows.js';
+import { createWagonDust } from './entities/wagonDust.js';
 import { createRope } from './items/rope.js';
 import { createActors } from './net/actors.js';
 import { createChock } from './items/chock.js';
@@ -46,15 +50,30 @@ import { createRemoteFarmers } from './net/remoteFarmers.js';
 const params = new URLSearchParams(location.search);
 const debug = params.has('debug');
 // Fixed resolution: adaptive switching made the image pump and flicker.
-const pixelRatio = params.has('pr') ? parseFloat(params.get('pr')) : Math.min(devicePixelRatio, 1);
-const { renderer, scene, camera } = createRenderer({ pixelRatio, fogColor: SKY_HORIZON });
+const { renderer, scene, camera } = createRenderer({ fogColor: SKY_HORIZON });
+// Filled in once the world is built: what the quality setting changes besides the image itself.
+let applyQuality = () => {};
+const post = createPost({ renderer, scene, camera, forcedPixelRatio: params.has('pr') ? parseFloat(params.get('pr')) : null, onChange: (q) => applyQuality(q) });
+createGraphicsMenu(post);
 
-const uniforms = { uTime: { value: 0 }, uCamPos: { value: camera.position }, uPlayer: { value: new THREE.Vector3() }, uDayLight: { value: new THREE.Color(1, 1, 1) },
+const uniforms = { uTime: { value: 0 }, uCamPos: { value: camera.position }, uPlayer: { value: new THREE.Vector3() }, uWagon: { value: new THREE.Vector3(0, -1000, 0) }, uPixelRatio: { value: 1 }, uDayLight: { value: new THREE.Color(1, 1, 1) },
   uTorchPos: { value: new THREE.Vector3(0, -1000, 0) }, uTorchLight: { value: new THREE.Color(0, 0, 0) } };
 
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(56), THREE.MathUtils.degToRad(215));
 const world = createWorld({ renderer, scene, uniforms, sunDir, placeFlags: flagSpots });
 const lighting = createLighting(renderer, scene, sunDir);
+const grassFull = [world.parts.grassNear, world.parts.grassFar].map((g) => ({ geo: g.geometry, count: g.geometry.instanceCount }));
+let furLayers = 30;
+applyQuality = (s) => {
+  // ?fur=N tries another number of fur layers, to find how few still look right.
+  furLayers = params.has('fur') ? parseInt(params.get('fur'), 10) || 30 : s.fur;
+  lighting.setShadows(s.shadows !== 'off', s.shadows === 'low' ? 1024 : 2048);
+  world.parts.terrain.userData.setDetail(s.ground);
+  for (const { geo, count } of grassFull) geo.instanceCount = Math.round(count * s.grass);
+  // Point sizes are in drawn pixels: without this the particles grow as the resolution drops.
+  uniforms.uPixelRatio.value = post.pixelRatio;
+};
+post.start();
 const { mill, millPos, crossing, trees, staticColliders } = world;
 
 const cartStart = mill.userData.cartStart;
@@ -63,8 +82,10 @@ const levelLayout = layOut({ crossing, cartStart }, world.flagSpots);
 const wagon = createWagon(scene, cartStart, staticColliders);
 // Updated in place every frame so the cows keep out of the wagon's way wherever it goes.
 const wagonObstacles = wagon.colliders();
+const wagonDust = createWagonDust(scene, uniforms);
 const herd = createHerd(9, world.isBlocked, world.pasture, [staticColliders, wagonObstacles]);
-herd.forEach((c) => scene.add(c.root));
+herd.forEach((c) => { scene.add(c.root); dropSmallShadows(c.root, 0.12); });
+dropSmallShadows(mill, 0.25);
 
 const character = createCharacter();
 scene.add(character.root);
@@ -142,7 +163,7 @@ function makeRemoteCharacter(name, skin) {
   tag.position.y = c.height + 0.2;
   c.root.add(tag);
   scene.add(c.root);
-  return { root: c.root, update: (dt, o) => c.update(dt, o), setSkin: (id) => c.setSkin(skinById(id)), setName: (n) => tag.userData.setText(n), dispose: () => scene.remove(c.root), character: c };
+  return { root: c.root, update: (dt, o) => c.update(dt, o), setSkin: (id) => c.setSkin(skinById(id)), setName: (n) => tag.userData.setText(n), dispose: () => { scene.remove(c.root); c.dispose(); }, character: c };
 }
 const session = createSession();
 const remote = createRemoteFarmers({ wagon, isHost: () => session.role === 'host', makeCharacter: makeRemoteCharacter, actors, chopOf: (id) => bridge.chop(id) });
@@ -154,6 +175,8 @@ actors.set(actors.self, { character, position: player.position, getFacing: () =>
 const start = mill.userData.playerStart;
 const botColors = { skin: '#b0571f', root: '#a84f1a', tip: '#f4b56a', ribbon: '#2f6fb0' };
 const botCharacter = createCharacter(botColors);
+// Dressed like any farmer (the bag at the belt comes with the outfit).
+botCharacter.setSkin({ colors: botColors });
 const bot = createBot(scene, {
   start: { x: start.x + 1.5, z: start.z + 0.8 },
   colliders: staticColliders,
@@ -241,7 +264,7 @@ renderer.domElement.addEventListener('click', () => { if (!player.controls.isLoc
 // The lobby lists who is in the online game; just the bot while nobody has joined.
 session.on('roster', (players) => {
   const others = players.filter((p) => p.id !== session.selfId)
-    .map((p) => ({ name: p.name, colors: skinById(p.skin).colors, portrait: skinById(p.skin).portrait, role: p.host ? 'Host' : 'Guest' }));
+    .map((p) => ({ name: p.name, colors: skinById(p.skin).colors, portrait: skinById(p.skin).portrait, role: p.host ? 'Host' : '' }));
   lobby.setPlayers(others.length ? others : lobbyOthers);
 });
 // The farmer turns their back to the mill and the wagon (between them), so the camera facing the
@@ -293,7 +316,7 @@ const sync = createSync({
   // Nothing left to play here: back to the lobby.
   onHostLost: () => setTimeout(() => location.reload(), 3000),
 });
-const hudState = { get players() { return playerIds(); }, get restartHeld() { return restartHeld === null ? null : restartHeld / RESTART_HOLD; }, vote, rescue, nameOf, health, actors, interactions, sync, workshop, levels, wagon, farmers: 0, bridge, fire, store, packs, pickups, milk, chock, rope, bot, player, dayNight, pixelRatio };
+const hudState = { get players() { return playerIds(); }, get restartHeld() { return restartHeld === null ? null : restartHeld / RESTART_HOLD; }, vote, rescue, nameOf, health, actors, interactions, sync, workshop, levels, wagon, farmers: 0, bridge, fire, store, packs, pickups, milk, chock, rope, bot, player, dayNight, get pixelRatio() { return post.pixelRatio; }, get perf() { return perf; } };
 const workshopScreen = createWorkshopScreen({ workshop, sync, store, player, wagon, camera, actors, nameOf, overlay });
 
 // Everyone down restarts the level; one down gets back up (host only: guests get both in the world).
@@ -389,22 +412,76 @@ function frame(dt) {
   hud.update(dt, hudState);
 
   uniforms.uPlayer.value.copy(player.position);
+  uniforms.uWagon.value.copy(wagon.root.position);
+  wagonDust.update(dt, wagon);
+  // A bump shakes the view of whoever is near the wagon, less with distance.
+  player.shake(wagon.jolt * 0.8 * (1 - THREE.MathUtils.smoothstep(player.position.distanceTo(wagon.root.position), 2.5, 9)));
+  // The flag is won: a wide look at the way ahead until the next level starts.
+  const won = levels.run.done && !levels.last;
+  player.setReveal(won ? wagon.root.position : null, won ? goals[levels.index + 1].center : null);
   herd.forEach((c) => c.update(dt, player.position, herd));
   syncObstacles();
 
-  lighting.update(dayNight.update(dt, shadeAt(player.position.x, player.position.z)), camera.position);
+  const lightDir = dayNight.update(dt, shadeAt(player.position.x, player.position.z), levels.def.mood);
+  lighting.update(lightDir, camera.position);
+  world.parts.terrain.userData.sun.set(lightDir.x, lightDir.z).normalize();
   compass.update();
   world.update(dt, camera, player.position);
+  updateFurDetail(camera.position, furLayers, playerIds().length);
+  setChill(Math.max(levels.def.mood?.chill ?? 0, dayNight.night * 0.6));
 }
+// ?debug: where a frame's time goes, averaged by the HUD: the game's own step, then handing the scene to
+// the graphics card (what the card does with it afterwards is not in there).
+const perf = { step: 0, draw: 0, calls: 0, triangles: 0 };
+renderer.info.autoReset = false;
 renderer.setAnimationLoop(() => {
+  const t0 = performance.now();
   frame(Math.min(clock.getDelta(), 0.05));
-  renderer.render(scene, camera);
+  const t1 = performance.now();
+  renderer.info.reset();
+  post.render(dayNight.night);
+  perf.step += t1 - t0;
+  perf.draw += performance.now() - t1;
+  perf.calls = renderer.info.render.calls;
+  perf.triangles = renderer.info.render.triangles;
 });
 
 // Debug handle for the console and the screenshot scripts.
 if (import.meta.env.DEV || debug) {
   window.game = { workshopScreen, health, rescue, vote, wolves, step: (dt) => frame(dt), interactions, actors, session, sync, remote, ...world, SKINS, bridge, goals, fire, store, packs, pickups, workshop, dayNight, gloomAt, milk, chock, levels, startLevel: levels.start, bot, rope, wagon, character, uniforms, player, camera, scene, herd, renderer, heightAt, world };
 }
+
+// ?debug, in the console: game.census() lists what the scene is made of, heaviest first, to see where the
+// draw calls and triangles go. Counts everything visible in the scene, in view or not.
+if (window.game) window.game.census = () => {
+  const names = new Map();
+  const tag = (v, name) => {
+    const o = v?.isObject3D ? v : v?.group?.isObject3D ? v.group : v?.root?.isObject3D ? v.root : null;
+    if (o && !names.has(o)) names.set(o, name);
+  };
+  for (const [k, v] of Object.entries({ ...world.parts, ...world, wagon, player: character, bot: botCharacter })) tag(v, k);
+  herd.forEach((c) => tag(c, 'cows'));
+  const rows = {};
+  scene.traverse((o) => {
+    if (!o.geometry) return;
+    let label = null, shown = true;
+    for (let p = o; p && p !== scene; p = p.parent) {
+      shown &&= p.visible;
+      label ??= names.get(p);
+      if (p.parent === scene) label ??= `#${scene.children.indexOf(p)} ${p.name || p.type}`;
+    }
+    if (!shown) return;
+    const g = o.geometry, corners = (g.index ?? g.attributes.position).count;
+    const copies = o.isInstancedMesh ? o.count : Number.isFinite(g.instanceCount) ? g.instanceCount : 1;
+    const row = rows[label] ??= { objects: 0, shadowCasters: 0, kTriangles: 0 };
+    row.objects++;
+    if (o.castShadow) row.shadowCasters++;
+    row.kTriangles += (corners / 3) * copies / 1000;
+  });
+  const sorted = Object.fromEntries(Object.entries(rows).sort((a, b) => b[1].kTriangles - a[1].kTriangles).map(([k, r]) => [k, { ...r, kTriangles: Math.round(r.kTriangles) }]));
+  console.table(sorted);
+  return sorted;
+};
 
 // Lift the loading screen once every material has been compiled and a few frames drawn: until then
 // the first frames stutter and pop while shaders compile on first sight.

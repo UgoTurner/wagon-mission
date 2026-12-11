@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, riverDistance, noise2, cloverAmount, rockyGround, aridGround, peakAmount, darkWoods, cragAmount, WORLD_SIZE, TERRAIN_SEG, RIVER_HALF_WIDTH, smoothstep } from './geography.js';
+import { vertexHeight, riverDistance, noise2, cloverAmount, rockyGround, aridGround, peakAmount, darkWoods, cragAmount, WORLD_SIZE, TERRAIN_SEG, RIVER_HALF_WIDTH, smoothstep } from './geography.js';
 
 export function createTerrain() {
   const seg = TERRAIN_SEG;
@@ -7,7 +7,8 @@ export function createTerrain() {
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  // Vertices run row by row (z), then along x: the same grid groundHeight() reads.
+  for (let i = 0; i < pos.count; i++) pos.setY(i, vertexHeight(i % (seg + 1), Math.floor(i / (seg + 1))));
   // Normals first: the rock colour follows the steepness.
   geo.computeVertexNormals();
   const nrm = geo.attributes.normal;
@@ -67,7 +68,66 @@ export function createTerrain() {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const sun = { value: new THREE.Vector2(0.6, 0.8) };
+  mat.defines = { GROUND_DETAIL: '' };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGroundSun = sun;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;')
+      // The mesh sits at the origin, unrotated: its own coordinates are the world's.
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${GROUND_PARS}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${GROUND_DETAIL}`);
+  };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
+  // sun: the key light's direction on the ground plane, for the grain's relief.
+  mesh.userData.sun = sun.value;
+  mesh.userData.setDetail = (on) => {
+    if (on === ('GROUND_DETAIL' in mat.defines)) return;
+    if (on) mat.defines.GROUND_DETAIL = '';
+    else delete mat.defines.GROUND_DETAIL;
+    mat.needsUpdate = true;
+  };
   return mesh;
 }
+
+// The vertex colours only say what the ground is (grass, earth, stone): drawn alone they are flat
+// washes. The grain is added per pixel from cheap noise: broad drier and lusher patches, a fine grain
+// lit from the sun's side so it reads as relief, coarser and more contrasted on grey stony ground.
+// The fine grain fades with distance, where it would only shimmer.
+const GROUND_PARS = /* glsl */ `
+  uniform vec2 uGroundSun;
+  varying vec3 vGroundPos;
+  float groundHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float groundNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(groundHash(i), groundHash(i + vec2(1.0, 0.0)), f.x), mix(groundHash(i + vec2(0.0, 1.0)), groundHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float groundGrain(vec2 p) { return groundNoise(p * 13.0) * 0.45 + groundNoise(p * 37.0 + 17.0) * 0.35 + groundNoise(p * 4.1 + 5.0) * 0.2; }
+`;
+const GROUND_DETAIL = /* glsl */ `
+  #ifdef GROUND_DETAIL
+  {
+    vec2 gp = vGroundPos.xz;
+    vec3 gc = diffuseColor.rgb;
+    float gMax = max(gc.r, max(gc.g, gc.b)), gMin = min(gc.r, min(gc.g, gc.b));
+    // Grey means stone or scree; near white is snow, left smooth.
+    float stony = (1.0 - smoothstep(0.1, 0.28, (gMax - gMin) / max(gMax, 0.001))) * (1.0 - smoothstep(0.55, 0.8, gMin));
+    gc *= mix(vec3(1.1, 1.03, 0.86), vec3(0.9, 1.0, 0.97), groundNoise(gp * 0.09));
+    float gNear = 1.0 - smoothstep(8.0, 32.0, distance(vGroundPos, cameraPosition));
+    // Past its fade the grain is not worked out at all: that is most of the screen.
+    if (gNear > 0.0) {
+      float g0 = groundGrain(gp), g1 = groundGrain(gp + uGroundSun * 0.025);
+      gc *= 1.0 + gNear * ((g0 - 0.5) * mix(0.16, 0.4, stony) + (g1 - g0) * mix(0.9, 1.8, stony));
+    }
+    diffuseColor.rgb = gc;
+  }
+  #endif
+`;

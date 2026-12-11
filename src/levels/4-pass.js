@@ -32,4 +32,6 @@ export default {
     return [{ x: 0.5 * start.x + 0.5 * s.x, z: 0.5 * start.z + 0.5 * s.z }, { x: passLane(z) + 1.5, z }];
   },
   wolves: true,
+  // Cold mountain light.
+  mood: { light: [0.9, 0.97, 1.1], fog: [0.92, 0.98, 1.08], chill: 1 },
 };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from '../core/glsl.js';
 import { heightAt, riverDistance, noise2, WORLD_SIZE, RIVER_HALF_WIDTH, smoothstep, mulberry32 } from './geography.js';
 
 const MAP_RES = 384;
@@ -116,7 +117,9 @@ export function createGrass(groundMap, uniforms, { count, patchSize, fadeIn = [0
       uniform sampler2D uGround;
       uniform float uWorld, uMapRes, uPatch, uTime, uWiden;
       uniform vec4 uFade;
-      uniform vec3 uCamPos, uPlayer;
+      uniform vec3 uCamPos, uPlayer, uWagon;
+      varying float vGust;
+      ${WIND}
       attribute vec4 aOffset;
       varying float vH;
       varying float vVar;
@@ -152,9 +155,9 @@ export function createGrass(groundMap, uniforms, { count, patchSize, fadeIn = [0
         p.xz = mat2(c, -s, s, c) * p.xz;
         float h = uv.y;
 
-        vec2 windDir = normalize(vec2(1.0, 0.35));
-        float gust = sin(dot(rootXZ, windDir) * 0.08 - uTime * 1.1) * 0.5 + 0.5;
-        gust *= 0.6 + 0.4 * sin(rootXZ.x * 0.03 + uTime * 0.37);
+        vec2 windDir = WIND_DIR;
+        float gust = windGust(rootXZ, uTime);
+        vGust = gust;
         float flutter = sin(uTime * 5.0 + rootXZ.x * 1.9 + rootXZ.y * 1.3 + aOffset.w * 6.0) * 0.08;
         float bend = (0.15 + gust * 0.55 + flutter) * h * h * scale;
         p.xz += windDir * bend;
@@ -165,6 +168,13 @@ export function createGrass(groundMap, uniforms, { count, patchSize, fadeIn = [0
         float push = (1.0 - smoothstep(0.2, 1.3, pd)) * h * h * scale;
         p.xz += (away / max(pd, 0.001)) * push * 0.8;
         p.y -= push * 0.4;
+
+        // The wagon lays the grass flat under it.
+        vec2 off = rootXZ - uWagon.xz;
+        float wd = length(off);
+        float press = (1.0 - smoothstep(0.7, 1.8, wd)) * h * h * scale;
+        p.xz += (off / max(wd, 0.001)) * press * 0.9;
+        p.y -= press * 0.55;
 
         vec3 world = vec3(rootXZ.x, g.r, rootXZ.y) + p;
         vWorld = world;
@@ -183,10 +193,12 @@ export function createGrass(groundMap, uniforms, { count, patchSize, fadeIn = [0
       varying float vH;
       varying float vVar;
       varying float vDry;
+      varying float vGust;
       varying vec3 vWorld;
       void main() {
         vec3 tip = mix(uTip, uDry, vDry * 0.5);
-        tip *= 0.85 + vVar * 0.3;
+        // A gust shows as a paler wave: the blades lean over and catch the sky.
+        tip *= 0.82 + vVar * 0.3 + vGust * 0.12;
         vec3 col = mix(uBase, tip, smoothstep(0.0, 1.0, vH));
         // Torchlight: warm pool of light around the nearest torch.
         float td = distance(vWorld, uTorchPos);
@@ -202,6 +214,7 @@ export function createGrass(groundMap, uniforms, { count, patchSize, fadeIn = [0
   mat.uniforms.uTime = uniforms.uTime;
   mat.uniforms.uCamPos = uniforms.uCamPos;
   mat.uniforms.uPlayer = uniforms.uPlayer;
+  mat.uniforms.uWagon = uniforms.uWagon;
   mat.uniforms.uDayLight = uniforms.uDayLight;
   mat.uniforms.uTorchPos = uniforms.uTorchPos;
   mat.uniforms.uTorchLight = uniforms.uTorchLight;

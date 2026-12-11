@@ -9,12 +9,12 @@ const anim = { speed: 0, grounded: true, sprint: false, verticalSpeed: 0, pose: 
 const levelsSnap = { index: 0, time: 0, started: false, done: false, advanceIn: 0 };
 const world = (x, z) => ({ type: MSG.WORLD, t: 0, wagon: { x, z, yaw: 0, v: 0, steer: 0, bar: 0, mass: 210, fall: null }, levels: levelsSnap, clock: 0.4, farmers: [] });
 
-function setup({ role = 'guest', items = {}, lastPose = () => null, health, onVote } = {}) {
+function setup({ role = 'guest', items = {}, lastPose = () => null, poses = () => [], health, onVote } = {}) {
   const handlers = {};
-  const calls = [], sent = [];
+  const calls = [], sent = [], broadcasts = [];
   const session = {
     role, selfId: 'me', code: 'ABCDE', players: [{ id: 'h', name: 'H', skin: 's', host: true }, { id: 'me', name: 'M', skin: 's', host: false }],
-    on: (ev, fn) => { handlers[ev] = fn; }, setSnapshotSource() {}, send: (m) => { calls.push(['send', m.type]); sent.push(m); }, broadcast() {},
+    on: (ev, fn) => { handlers[ev] = fn; }, setSnapshotSource() {}, send: (m) => { calls.push(['send', m.type]); sent.push(m); }, broadcast: (m) => broadcasts.push(m),
   };
   const spawns = [];
   const sync = createSync({
@@ -24,13 +24,13 @@ function setup({ role = 'guest', items = {}, lastPose = () => null, health, onVo
     dayNight: { time: 0 },
     player: { spawn: (x, z) => spawns.push([Math.round(x), Math.round(z)]), position: { x: 0, y: 0, z: 0 }, anim, grip: null, haul: null, facing: 0 },
     bot: { release() {} },
-    remote: { upsert() {}, remove: (id) => calls.push(['remove', id]), ids: () => [], receivePose() {}, update() {}, poses: () => [], lastPose },
+    remote: { upsert() {}, remove: (id) => calls.push(['remove', id]), ids: () => [], receivePose() {}, update() {}, poses, lastPose },
     actors: createActors(),
     interactions: { use: (...a) => calls.push(['use', ...a]), releaseActor: (...a) => calls.push(['release', ...a]) },
     items, health, onVote,
     onHostLost() {},
   });
-  return { sync, spawns, calls, sent, handlers, receive: (m, from = 'h') => handlers.message(m, from) };
+  return { sync, spawns, calls, sent, broadcasts, handlers, receive: (m, from = 'h') => handlers.message(m, from) };
 }
 
 test('a guest is brought back behind the wagon when the host restarts the level', () => {
@@ -124,4 +124,17 @@ test('craft requests: a guest asks the host, the host and solo run them as the a
   solo.sync.craft('tyre');
   solo.sync.cancelCraft();
   assert.deepEqual(log, [['start', 'me', 'tyre'], ['cancel', 'me']]);
+});
+
+test('the host sends an item\'s state only when it changed, and never a guest its own farmer', () => {
+  let state = 'ground';
+  const { sync, broadcasts } = setup({ role: 'host', items: { chock: { snapshot: () => ({ state }) } }, poses: () => [{ id: 'g1', x: 1.23456789, y: 0, z: 0, facing: 0, anim, grip: null }] });
+  const tick = () => { sync.update(0.05); return broadcasts.at(-1)('g1'); };
+  const first = tick();
+  assert.deepEqual(first.items, { chock: { state: 'ground' } });
+  assert.deepEqual(first.farmers.map((f) => f.id), ['me']);
+  assert.equal(broadcasts.at(-1)('g2').farmers[0].x, 1.2346);
+  assert.deepEqual(tick().items, {});
+  state = 'wheel';
+  assert.deepEqual(tick().items, { chock: { state: 'wheel' } });
 });

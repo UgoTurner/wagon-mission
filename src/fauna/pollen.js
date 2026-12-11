@@ -16,7 +16,7 @@ export function createPollen(uniforms, { count = 540, box = 40 } = {}) {
     blending: THREE.AdditiveBlending,
     uniforms: {
       uBox: { value: box },
-      uPixelRatio: { value: Math.min(devicePixelRatio, 1.5) },
+      uPixelRatio: uniforms.uPixelRatio,
       uColor: { value: new THREE.Color('#ffe08a') },
       // 0 by day (pollen), 1 at night (fireflies: brighter, green-gold, slower blink).
       uGlow: { value: 0 },
@@ -38,7 +38,7 @@ export function createPollen(uniforms, { count = 540, box = 40 } = {}) {
         vec4 mv = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * mv;
         float dist = -mv.z;
-        gl_PointSize = min((0.02 + aSeed.w * 0.035) * uPixelRatio * 600.0 / max(dist, 0.1), 10.0);
+        gl_PointSize = min((0.02 + aSeed.w * 0.035) * 600.0 / max(dist, 0.1), 10.0) * uPixelRatio;
         float twinkle = 0.55 + 0.45 * sin(t * (1.5 + aSeed.x * 2.0) + aSeed.w * 30.0);
         twinkle = mix(twinkle, pow(max(0.0, sin(t * (0.6 + aSeed.y) + aSeed.w * 30.0)), 6.0) * 3.0, uGlow);
         gl_PointSize *= 1.0 + uGlow * 0.8;

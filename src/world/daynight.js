@@ -70,6 +70,7 @@ const GLOOM_EASE = 1.5;
 // The pass's gloom turns the sky to a storm, not to night: the clock may say noon there.
 const STORM = { zenith: new THREE.Color('#16181d'), mid: new THREE.Color('#23262c'), horizon: new THREE.Color('#30333a') };
 
+const NO_TINT = [1, 1, 1];
 const POLLEN_DAY = new THREE.Color('#ffe08a'), POLLEN_NIGHT = new THREE.Color('#c6ff5e');
 
 // Moves the sun across the sky and re-lights everything for the time of day: sky, fog, sun/moonlight,
@@ -86,11 +87,8 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
 
   // Materials that glow a little by day (leaves, blossoms) dim at night.
   const glowing = [];
-  const leaves = [];
-  let leafSmooth = true;
   scene.traverse((o) => {
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
-    for (const m of mats) if (m.alphaToCoverage && !leaves.includes(m)) leaves.push(m);
     for (const m of mats) if (m.emissive && m.emissive.getHex() !== 0 && m !== clouds.userData.material && !glowing.some((g) => g.m === m)) glowing.push({ m, base: m.emissiveIntensity });
   });
 
@@ -101,7 +99,10 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
   }
 
   // gloom: 0..1 darkening of this client's view only; sun, moon and shadows follow the real time.
-  function update(dt, gloom = 0) {
+  // A level's own tint on the light and the air (levels' `mood`), eased in when the level changes.
+  const moodLight = new THREE.Color(1, 1, 1), moodFog = new THREE.Color(1, 1, 1), moodTo = new THREE.Color();
+  // gloom: see below. mood: { light: [r, g, b], fog: [r, g, b] } factors, or nothing.
+  function update(dt, gloom = 0, mood = null) {
     const night = sunDir.y < 0;
     time = (time + (dt * (fast ? 40 : 1) * (night ? NIGHT_SPEEDUP : 1)) / DAY_SECONDS) % 1;
 
@@ -119,6 +120,12 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     for (const n of ['zenith', 'mid', 'horizon']) skyU[`u${n[0].toUpperCase()}${n.slice(1)}`].value.copy(real[n]).lerp(STORM[n], storm);
     skyU.uNight.value = real.glow;
     const look = shade(real, shown);
+    const ease = 1 - Math.exp(-dt / 2.5);
+    moodLight.lerp(moodTo.fromArray(mood?.light ?? NO_TINT), ease);
+    moodFog.lerp(moodTo.fromArray(mood?.fog ?? NO_TINT), ease);
+    look.light.multiply(moodLight);
+    look.hemiSky.multiply(moodFog);
+    look.fog.multiply(moodFog);
 
     // The key light is the sun by day and the moon by night; it never dips below a low angle so
     // shadows stay sensible.
@@ -148,6 +155,7 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     const ru = river.material.uniforms;
     ru.uSun.value.copy(lightDir);
     ru.uSky.value.copy(look.mid).lerp(look.horizon, 0.5);
+    ru.uZenith.value.copy(look.zenith).lerp(look.mid, 0.4);
     ru.uSpecColor.value.copy(look.light).multiplyScalar(Math.min(1, look.lightI / 3.2) + 0.15);
 
     setFurLight(lightDir, furSun.copy(look.light).multiplyScalar(look.lightI * 0.5), furSky.copy(look.hemiSky).multiplyScalar(look.hemiI * 0.6), furGround.copy(look.hemiGround).multiplyScalar(look.hemiI * 0.48));
@@ -158,13 +166,6 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     pollen.material.uniforms.uColor.value.lerpColors(POLLEN_DAY, POLLEN_NIGHT, look.glow);
     butterflies.group.visible = look.glow < 0.5;
     lantern.intensity = look.glow * 14;
-    // Leaf edges use alpha-to-coverage by day (no shimmer); at night its partially covered edge pixels
-    // show up as bright outlines against the near-black leaves, so it is switched off (one recompile).
-    const smoothEdges = look.glow < 0.6;
-    if (smoothEdges !== leafSmooth) {
-      leafSmooth = smoothEdges;
-      for (const m of leaves) { m.alphaToCoverage = smoothEdges; m.needsUpdate = true; }
-    }
     return lightDir;
   }
 

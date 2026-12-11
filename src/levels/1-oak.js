@@ -10,4 +10,6 @@ export default {
   par: { gold: 90, silver: 150, bronze: 240 },
   finds: [{ seed: 101, nails: 2, strips: 1, honey: 2, box: 1, bulb: 1 }],
   branchesAlong: true,
+  // A golden morning at the mill.
+  mood: { light: [1.1, 1.0, 0.84], fog: [1.06, 1.0, 0.92] },
 };

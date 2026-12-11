@@ -19,6 +19,8 @@ export default {
     const j = jettyEnd(crossing);
     return [{ x: 0.5 * start.x + 0.5 * j.x, z: 0.5 * start.z + 0.5 * j.z }];
   },
+  // Amber, late-afternoon light down by the river.
+  mood: { light: [1.14, 0.96, 0.78], fog: [1.08, 0.98, 0.88] },
   status: ({ bridge }) => `bridge planks ${bridge.planksLaid}/2`,
   // Work done on the bridge earlier is kept: only restarting this level puts the puzzle back.
   enter: ({ bridge }, { restart }) => { if (restart) bridge.reset(); },

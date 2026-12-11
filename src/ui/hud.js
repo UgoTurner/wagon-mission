@@ -50,7 +50,6 @@ export function createHud() {
     winTime: text(winEl.querySelector('b')), winTimeShown: shown(winEl.querySelector('b').parentElement, ''),
     health: shown(healthHud, 'flex'), healthFill: cached((v) => { healthFill.style.width = v; }),
     death: text($('deathHud')),
-    crosshair: shown($('crosshair')),
     effort: shown(effortHud, 'flex'), effortFill: cached((v) => { effortFill.style.width = v; }),
     effortSpent: cached((v) => { effortHud.classList.toggle('spent', v); }),
   };
@@ -70,7 +69,7 @@ export function createHud() {
   const botLabels = Object.fromEntries(BOT_ORDERS.map((o) => [o.id, o.label]));
   let frames = 0, fpsTime = 0;
 
-  function update(dt, { restartHeld, vote, rescue, nameOf, players, health, actors, interactions, sync, workshop, levels, wagon, farmers, bridge, fire, store, packs, pickups, milk, rope, chock, bot, player, dayNight, pixelRatio }) {
+  function update(dt, { restartHeld, vote, rescue, nameOf, players, health, actors, interactions, sync, workshop, levels, wagon, farmers, bridge, fire, store, packs, pickups, milk, rope, chock, bot, player, dayNight, pixelRatio, perf }) {
     const { run, current } = levels;
     const pos = player.position;
     const me = actors.self;
@@ -152,10 +151,12 @@ export function createHud() {
     ui.effortFill(`${Math.round(player.stamina * 100)}%`);
     ui.effortSpent(player.sprintSpent);
     ui.clock(`${dayNight.isNight ? '☾' : '☀'} ${dayNight.clock}`);
-    ui.crosshair(player.firstPerson);
 
     frames++; fpsTime += dt;
-    if (fpsTime > 0.5) { fpsEl.textContent = `${Math.round(frames / fpsTime)} fps · ${pixelRatio.toFixed(2)}x`; frames = 0; fpsTime = 0; }
+    if (fpsTime > 0.5) {
+      fpsEl.textContent = `${Math.round(frames / fpsTime)} fps · ${pixelRatio.toFixed(2)}x · game ${(perf.step / frames).toFixed(1)} ms · draw ${(perf.draw / frames).toFixed(1)} ms · ${perf.calls} calls · ${Math.round(perf.triangles / 1000)}k tris`;
+      frames = 0; fpsTime = 0; perf.step = perf.draw = 0;
+    }
   }
 
   function voteText(held, vote, nameOf, me, players) {

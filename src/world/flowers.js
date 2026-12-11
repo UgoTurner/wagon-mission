@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND } from '../core/glsl.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, rand, noise2 } from './geography.js';
 import { randomSpot } from './rocks.js';
@@ -8,15 +9,14 @@ export function addWind(material, uniforms, strength = 2.0) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\n${WIND}`)
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
         {
           vec4 rootW = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          vec2 windDir = normalize(vec2(1.0, 0.35));
-          float gust = sin(dot(rootW.xz, windDir) * 0.08 - uTime * 1.1) * 0.5 + 0.5;
-          gust *= 0.6 + 0.4 * sin(rootW.x * 0.03 + uTime * 0.37);
+          vec2 windDir = WIND_DIR;
+          float gust = windGust(rootW.xz, uTime);
           float fl = sin(uTime * 4.0 + rootW.x * 1.7 + rootW.z * 1.1) * 0.12;
           float hh = max(position.y, 0.0);
           vec3 w = vec3(windDir.x, 0.0, windDir.y) * (0.12 + gust * 0.45 + fl) * hh * hh * ${strength.toFixed(2)};

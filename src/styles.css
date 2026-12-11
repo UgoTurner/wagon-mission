@@ -130,18 +130,21 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
   color: #fff3d8; font-size: 22px; text-shadow: 0 1px 3px rgba(0,0,0,0.5); pointer-events: none; }
 #deathHud:empty { display: none; }
 #grade { position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(70,48,20,0.32) 100%); }
-#crosshair { z-index: 2; position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,0.8); pointer-events: none; }
 /* Lobby: the live meadow behind, the farmer on the left, the panel on the right. */
 #lobby { position: fixed; inset: 0; z-index: 11; display: flex; align-items: center; justify-content: flex-end; padding: 24px 6vw; box-sizing: border-box; pointer-events: none; }
 #lobby.hidden { display: none; }
-#lobby .panel { pointer-events: auto; width: 360px; max-height: calc(100vh - 48px); box-sizing: border-box; padding: 26px 28px; border-radius: 20px;
-  background: rgba(40, 28, 12, 0.62); backdrop-filter: blur(8px); color: #fff3d8; box-shadow: 0 12px 40px rgba(0,0,0,0.25); }
-#lobby h1 { font-size: 30px; }
-#lobby .tagline { margin: 4px 0 18px; font-size: 14px; opacity: 0.85; }
-#lobby .section { margin: 18px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; opacity: 0.75; display: flex; justify-content: space-between; }
+#lobby .panel { pointer-events: auto; display: flex; flex-direction: column; gap: 16px; width: 404px; max-width: 100%; max-height: calc(100vh - 48px); box-sizing: border-box;
+  padding: 24px; border-radius: 20px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 243, 216, 0.3) transparent;
+  background: rgba(40, 28, 12, 0.68); backdrop-filter: blur(10px); border: 1px solid rgba(255, 243, 216, 0.12); color: #fff3d8; font: 14px/1.35 system-ui, sans-serif;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); }
+#lobby .panel > * { flex-shrink: 0; margin: 0; }
+#lobby .panel header { text-align: center; padding-bottom: 4px; }
+#lobby h1 { font-size: 28px; }
+#lobby .tagline { margin: 14px 0 0; font-size: 13.5px; opacity: 0.8; }
+#lobby .section { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.65; display: flex; justify-content: space-between; align-items: baseline; }
 #lobby label { display: block; }
-#lobbyName { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 2px solid rgba(255, 243, 216, 0.25);
-  background: rgba(255, 243, 216, 0.1); color: #fff; font: 600 16px system-ui, sans-serif; outline: none; }
+#lobbyName { width: 100%; height: 42px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 243, 216, 0.25);
+  background: rgba(0, 0, 0, 0.25); color: #fff; font: 600 15px system-ui, sans-serif; outline: none; }
 #lobbyName:focus { border-color: #ffd75e; }
 #lobbyName::placeholder { color: rgba(255, 243, 216, 0.45); }
 /* Character select: a row of portraits along the bottom left, under the farmer. */
@@ -158,16 +161,38 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 #lobby .avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
   background: rgba(255, 243, 216, 0.12); font-weight: 700; }
 #lobby .avatar i { position: absolute; left: 0; right: 0; top: 9px; height: 5px; }
-/* Two columns: ten rows would push Play off a laptop screen. */
-#lobbyPlayers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
-#lobbyPlayers li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 4px; border-bottom: 1px solid rgba(255, 243, 216, 0.1); }
-#lobbyPlayers li .avatar { width: 26px; height: 26px; }
-#lobbyPlayers li b { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#lobbyPlayers li em { font-style: normal; font-size: 12px; opacity: 0.7; }
-#lobbyPlayers li.free { opacity: 0.4; }
-#lobbyPlay { width: 100%; margin-top: 20px; padding: 13px; border: 0; border-radius: 12px; background: #ffd75e; color: #3a2a10; font: 700 18px system-ui, sans-serif; cursor: pointer; }
-#lobbyPlay:hover { background: #ffe38a; }
-#lobby .note { margin: 12px 0 0; font-size: 12px; opacity: 0.65; text-align: center; }
+/* Two columns of fixed-height rows: ten players take five rows, whatever their names. */
+#lobbyPlayers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#lobbyPlayers li { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 8px 0 5px; border-radius: 10px; background: rgba(255, 243, 216, 0.08); }
+#lobbyPlayers li .avatar { flex: 0 0 26px; width: 26px; height: 26px; }
+#lobbyPlayers li b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lobbyPlayers li em { flex: 0 0 auto; padding: 2px 6px; border-radius: 6px; background: rgba(255, 215, 94, 0.18); color: #ffd75e; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+#lobbyPlayers li em:empty { display: none; }
+#lobbyPlayers li.free { background: none; border: 1px dashed rgba(255, 243, 216, 0.18); opacity: 0.55; }
+#lobbyPlayers li.free b { font-weight: 500; }
+#lobbyPlay { width: 100%; height: 48px; border: 0; border-radius: 12px; background: #ffd75e; color: #3a2a10; font: 700 17px system-ui, sans-serif; cursor: pointer; box-shadow: 0 3px 0 #b98f1f; }
+#lobbyPlay:hover:not(:disabled) { background: #ffe38a; }
+#lobby .note { font-size: 11.5px; opacity: 0.55; text-align: center; }
+/* Short screens: drop what is only decoration, then tighten, so Play and the settings still fit. */
+@media (max-height: 800px) {
+  #lobby { padding-top: 16px; padding-bottom: 16px; }
+  #lobby .panel { gap: 12px; padding: 18px 22px; max-height: calc(100vh - 32px); }
+  #lobby .tagline, #lobby .note { display: none; }
+  #lobby .panel label { display: flex; align-items: center; gap: 12px; }
+  #lobby .panel label .section { margin: 0; white-space: nowrap; }
+  #lobbyName { height: 38px; }
+  #lobbyOnline, #lobbyGraphics { padding-top: 12px; }
+  #lobbyPlayers li { height: 32px; }
+}
+@media (max-height: 640px) {
+  #lobby .panel { gap: 10px; padding: 14px 20px; }
+  #lobby h1 { font-size: 22px; }
+  #lobbyPlayers { gap: 4px; }
+  #lobbyPlayers li { height: 28px; }
+  #lobbyPlayers li .avatar { flex-basis: 22px; width: 22px; height: 22px; }
+  #lobbyPlay { height: 42px; }
+  #lobbyOnline, #lobbyGraphics { padding-top: 10px; }
+}
 @media (max-width: 760px) {
   #lobby { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 10px; padding: 16px; }
   #lobbyChars { position: static; max-width: none; }
@@ -217,12 +242,11 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
   animation: rays 26s ease-in-out infinite alternate; }
 @keyframes rays { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
 /* The sign drops in on its two ropes, then sways. */
-#loading .hanger { position: relative; display: inline-block; margin-top: 9vh; transform-origin: 50% -40vh; animation: signDrop 1s cubic-bezier(0.3, 1.4, 0.5, 1) backwards, sway 6s ease-in-out 1s infinite alternate; }
+#loading .hanger { position: relative; display: inline-block; margin-top: 9vh; transform-origin: 50% -40vh; animation: sway 6s ease-in-out -3s infinite alternate; }
 #loading .hanger::before, #loading .hanger::after { content: ''; position: absolute; bottom: calc(100% - 4px); width: 6px; height: 60vh; border-radius: 3px;
   background: repeating-linear-gradient(160deg, #d9bd86 0 3px, #9c7a45 3px 6px); box-shadow: 0 0 3px rgba(0, 0, 0, 0.45); }
 #loading .hanger::before { left: 14%; }
 #loading .hanger::after { right: 14%; }
-@keyframes signDrop { from { transform: translateY(-70vh); } }
 @keyframes sway { from { transform: rotate(-1.1deg); } to { transform: rotate(1.1deg); } }
 #loading h1 { font-size: clamp(30px, 8.5vw, 78px); padding: 0.3em 1em 0.24em; transform: none; border-width: 4px; }
 #loading p { margin: 0; }
@@ -262,15 +286,18 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 body.in-lobby > div:not(#lobby):not(#grade):not(#loading) { display: none !important; }
 #fps { z-index: 2; position: fixed; top: 8px; left: 8px; color: #fff; font: 12px monospace; text-shadow: 0 0 3px #000; }
 #lobbyOnline .row { display: flex; gap: 6px; }
-#lobbyOnline button { flex: 0 0 auto; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255, 215, 94, 0.5); background: rgba(255, 215, 94, 0.12); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#lobbyOnline, #lobbyGraphics { padding-top: 16px; border-top: 1px solid rgba(255, 243, 216, 0.12); }
+#lobbyOnline button { flex: 0 0 auto; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255, 215, 94, 0.5); background: rgba(255, 215, 94, 0.12); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 #lobbyOnline button:hover:not(:disabled) { background: rgba(255, 215, 94, 0.25); }
 #lobbyOnline button:disabled { opacity: 0.45; cursor: default; }
-#lobbyCode { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(255, 243, 216, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; font-size: 14px; letter-spacing: 0.2em; text-transform: uppercase; outline: none; }
+#lobbyCode { flex: 1; min-width: 0; height: 38px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255, 243, 216, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; font-size: 14px; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; outline: none; }
 #lobbyCode:focus { border-color: #ffd75e; }
-#lobbyNetMsg { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 8px 0 0; font-size: 13px; }
+#lobbyNetMsg { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0; font-size: 12.5px; line-height: 1.35; }
+#lobbyNetMsg:not(.hosting) span:empty { display: none; }
+#lobbyNetMsg:has(span:empty):not(.hosting) { display: none; }
 #lobbyNetMsg.error { color: #ffb3a1; }
 #lobbyNetMsg b { letter-spacing: 0.15em; color: #ffd75e; }
-#lobbyCopy { display: none; padding: 3px 8px !important; font-size: 12px !important; }
+#lobbyCopy { display: none; height: 28px !important; padding: 0 10px !important; font-size: 12px !important; white-space: nowrap; }
 #lobbyNetMsg.hosting #lobbyCopy { display: inline-block; }
 #lobbyPlay:disabled { opacity: 0.5; cursor: default; }
 
@@ -326,3 +353,22 @@ body.in-lobby > div:not(#lobby):not(#grade):not(#loading) { display: none !impor
 #workshopHud .stock .label { margin-right: 4px; font-weight: 700; opacity: 0.75; text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.06em; }
 #workshopHud .stock .empty { opacity: 0.65; }
 @media (prefers-reduced-motion: reduce) { #workshopHud, #workshopHud .pips i.busy { animation: none; } }
+#lobbyGraphics { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#lobbyGraphics .section { margin: 0; }
+#lobbyGraphics .row { display: flex; gap: 4px; }
+#lobbyGraphics .row button { padding: 0 8px; }
+#lobbyGraphics button, #lobbyGraphicsMore button { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 243, 216, 0.25); background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; opacity: 0.7; }
+#lobbyGraphics button:hover, #lobbyGraphicsMore .row button:hover { opacity: 1; }
+#lobbyGraphics button.on, #lobbyGraphicsMore button.on { opacity: 1; border-color: #ffd75e; background: rgba(255, 215, 94, 0.2); }
+#lobbyGraphicsMore { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-sizing: border-box; padding: 24px 28px; border: 0; border-radius: 20px;
+  background: rgba(40, 28, 12, 0.92); color: #fff3d8; font: 14px system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4); }
+#lobbyGraphicsMore::backdrop { background: rgba(0, 0, 0, 0.45); }
+#lobbyGraphicsMore h2 { margin: 0; font-size: 20px; }
+#lobbyGraphicsMore .lead { margin: 4px 0 16px; font-size: 13px; opacity: 0.7; }
+#lobbyGraphicsMore .rows { display: flex; flex-direction: column; gap: 12px; }
+#lobbyGraphicsMore .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#lobbyGraphicsMore .row b { display: block; font-weight: 600; }
+#lobbyGraphicsMore .row small { display: block; font-size: 12px; opacity: 0.65; }
+#lobbyGraphicsMore .row div { display: flex; gap: 4px; flex-shrink: 0; }
+#lobbyGraphicsMore form { margin: 20px 0 0; text-align: right; }
+#lobbyGraphicsMore form button { padding: 8px 22px; border: 0; border-radius: 10px; background: #ffd75e; color: #3a2a10; font-size: 14px; font-weight: 700; opacity: 1; }

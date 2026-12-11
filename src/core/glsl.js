@@ -1,3 +1,16 @@
+// The wind over the land, shared by everything that bends so grass, flowers and trees move together:
+// 0 in a lull, a little over 1 in a gust. Ripples run downwind; over them broad squalls sweep across
+// every ten seconds or so, their front wavy.
+export const WIND = /* glsl */ `
+const vec2 WIND_DIR = vec2(0.9439, 0.3304);
+float windGust(vec2 xz, float t) {
+  float along = dot(xz, WIND_DIR), across = dot(xz, vec2(-WIND_DIR.y, WIND_DIR.x));
+  float ripple = (sin(along * 0.08 - t * 1.1) * 0.5 + 0.5) * (0.6 + 0.4 * sin(xz.x * 0.03 + t * 0.37));
+  float squall = smoothstep(0.2, 1.0, sin(along * 0.022 - t * 0.6 + sin(across * 0.04 + t * 0.15) * 1.5));
+  return ripple * 0.55 + squall * 0.75;
+}
+`;
+
 // Ashima 3D simplex noise.
 export const SNOISE = /* glsl */ `
 vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }

@@ -70,12 +70,12 @@ export function createLobby({ skins, others, onChange, onPlay, onHost, onJoin, i
 
   function renderPlayers() {
     const you = skins.find((s) => s.id === profile.skin);
-    const rows = [{ name: shownName(), colors: you.colors, portrait: you.portrait, role: 'Toi' }, ...others];
+    const rows = [{ name: shownName(), colors: you.colors, portrait: you.portrait, role: 'You' }, ...others];
     playerList.replaceChildren(...Array.from({ length: SLOTS }, (_, i) => {
       const p = rows[i];
       return p
         ? h('li', {}, avatar(p.portrait, p.colors), h('b', { text: p.name }), h('em', { text: p.role }))
-        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: 'Open slot' }), h('em', { text: online ? 'waiting…' : 'host or join' }));
+        : h('li', { className: 'free' }, h('span', { className: 'avatar' }), h('b', { text: online ? 'Waiting…' : 'Open slot' }));
     }));
     count.textContent = `${Math.min(rows.length, SLOTS)}/${SLOTS}`;
   }

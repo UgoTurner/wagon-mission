@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { surfaceHeight, WATER_LEVEL, keepInPlay } from '../world/geography.js';
 import { PLANT_KEY } from '../game/interact.js';
 
-const EYE = 1.05;
 const SENSITIVITY = 0.0021;
 // Third-person camera distance: mouse wheel zooms a little in or out around the default.
 const TPS_DISTANCE = 3.2;
@@ -18,8 +17,7 @@ const RECOVER_TIME = 6;
 // Once spent, the farmer gets back this much before the next burst.
 const BURST_RESTART = 0.3;
 
-// Moves the little farmer; the camera either follows behind (third person, default)
-// or sits at eye level (first person). V toggles between the two. F grabs or lets go of the wagon.
+// Moves the little farmer; the camera follows behind. F grabs or lets go of the wagon.
 // E (or the left button) calls onUse(position, facing, 0), G onUse(position, facing, PLANT_KEY), bag key n
 // onUse(position, facing, n): the item chains run on whichever machine owns the items.
 
@@ -34,18 +32,15 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   const lastInPlay = { x: 0, z: 0 };
   let jumpQueued = false;
   let grounded = true;
-  let bobT = 0, bob = 0;
-  let yaw = 0, pitch = -0.25, targetYaw = 0, targetPitch = -0.25, roll = 0;
+  let yaw = 0, pitch = -0.25, targetYaw = 0, targetPitch = -0.25;
   let facing = 0;
   const me = () => actors.self;
-  let firstPerson = false;
   let lastVerticalSpeed = 0;
   let grip = null, stun = 0, dead = false;
   const pressUse = (key = 0) => { if (controls.isLocked && !grip && !dead) onUse?.(feetPos, facing, key); };
   let stamina = 1, spent = false;
   let zoom = TPS_DISTANCE, targetZoom = TPS_DISTANCE;
   const baseFov = camera.fov;
-  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   document.addEventListener('pointerlockchange', () => {
     controls.isLocked = document.pointerLockElement === domElement;
@@ -63,8 +58,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
   document.addEventListener('mousemove', (e) => {
     if (!controls.isLocked) return;
     targetYaw -= e.movementX * SENSITIVITY;
-    const [lo, hi] = firstPerson ? [-1.45, 1.45] : [-1.1, 0.45];
-    targetPitch = THREE.MathUtils.clamp(targetPitch - e.movementY * SENSITIVITY, lo, hi);
+    targetPitch = THREE.MathUtils.clamp(targetPitch - e.movementY * SENSITIVITY, -1.1, 0.45);
   });
 
   const bagKey = (e) => Number(/^Digit([1-5])$/.exec(e.code)?.[1] ?? 0);
@@ -81,11 +75,6 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
       // The page would scroll.
       e.preventDefault();
       if (!e.repeat) jumpQueued = true;
-    }
-    if (e.code === 'KeyV' && !e.repeat && controls.isLocked && !dead) {
-      firstPerson = !firstPerson;
-      character.root.visible = !firstPerson;
-      targetPitch = THREE.MathUtils.clamp(targetPitch, ...(firstPerson ? [-1.45, 1.45] : [-1.1, 0.45]));
     }
   });
   // The left button is a second E.
@@ -185,12 +174,42 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     return Math.max(surfaceHeight(x, z, feetPos.y), WATER_LEVEL - 0.6);
   }
 
+  // Over the usual view: a wide shot towards the next flag while a level's win is celebrated, and the
+  // shake of a bump or a thud nearby.
+  let shake = 0, shakeT = 0;
+  let reveal = false, revealK = 0;
+  const revealPos = new THREE.Vector3(), revealLook = new THREE.Vector3();
+  const usualLook = new THREE.Quaternion(), wideLook = new THREE.Quaternion();
+  // from: the wagon at the flag just won; to: the next flag. null ends it.
+  function setReveal(from, to) {
+    if (!from || !to) { reveal = false; return; }
+    if (reveal) return;
+    reveal = true;
+    const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz) || 1;
+    revealPos.set(from.x - (dx / d) * 8, 0, from.z - (dz / d) * 8);
+    revealPos.y = Math.max(groundAt(revealPos.x, revealPos.z) + 1.5, from.y + 4.5);
+    revealLook.set(from.x + (dx / d) * 14, from.y + 1.2, from.z + (dz / d) * 14);
+  }
   function placeCamera(dt, focus = feetPos) {
-    if (firstPerson && !dead) {
-      camera.position.set(feetPos.x, feetPos.y + EYE + Math.sin(bobT) * 0.025 * bob, feetPos.z);
-      camera.quaternion.setFromEuler(euler.set(pitch, yaw, roll, 'YXZ'));
-      return;
+    placeUsual(dt, focus);
+    revealK = THREE.MathUtils.damp(revealK, reveal ? 1 : 0, 2.4, dt);
+    if (revealK > 0.002) {
+      const k = THREE.MathUtils.smoothstep(revealK, 0, 1);
+      usualLook.copy(camera.quaternion);
+      camera.position.lerp(revealPos, k);
+      camera.lookAt(revealLook);
+      wideLook.copy(camera.quaternion);
+      camera.quaternion.slerpQuaternions(usualLook, wideLook, k);
     }
+    if (shake > 0.002) {
+      shakeT += dt * 38;
+      camera.position.x += Math.sin(shakeT * 1.3) * shake * 0.025;
+      camera.position.y += Math.sin(shakeT * 1.7 + 1) * shake * 0.035;
+      camera.rotateZ(Math.sin(shakeT) * shake * 0.006);
+      shake = THREE.MathUtils.damp(shake, 0, 7, dt);
+    }
+  }
+  function placeUsual(dt, focus) {
     // Orbit behind the character; never dip under the terrain.
     look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     target.set(focus.x, focus.y + TPS_TARGET, focus.z);
@@ -243,11 +262,10 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     right.set(Math.cos(yaw), 0, -Math.sin(yaw));
 
     move.set(0, 0, 0);
-    let strafe = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) move.add(fwd);
     if (keys.has('KeyS') || keys.has('ArrowDown')) move.sub(fwd);
-    if (keys.has('KeyD') || keys.has('ArrowRight')) { move.add(right); strafe += 1; }
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) { move.sub(right); strafe -= 1; }
+    if (keys.has('KeyD') || keys.has('ArrowRight')) move.add(right);
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) move.sub(right);
     if (move.lengthSq() > 0) move.normalize();
     const chopping = bridge?.chop(me()) ?? null;
     if (stun > 0 || milk?.drinking(me()) || chopping !== null) move.set(0, 0, 0);
@@ -323,10 +341,6 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     else { feetPos.y = THREE.MathUtils.damp(feetPos.y, g, 20, dt); vel.y = Math.min(vel.y, 0); grounded = true; }
 
     const horizontal = Math.hypot(vel.x, vel.z);
-    const walking = grounded && horizontal > 0.4;
-    bobT += dt * horizontal * 2.2;
-    bob = THREE.MathUtils.damp(bob, walking ? 1 : 0, 6, dt);
-    roll = firstPerson ? THREE.MathUtils.damp(roll, -strafe * 0.012, 5, dt) : 0;
 
     // The character turns smoothly to face where it walks, or towards the tree while hauling.
     const onRope = roped?.hands;
@@ -362,12 +376,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
 
   function setDead(on) {
     dead = on;
-    if (on) character.root.visible = true;
-    else {
-      // Back on their feet in first person hides the body again.
-      character.root.visible = !firstPerson;
-      stun = 0;
-    }
+    if (!on) stun = 0;
   }
 
   function spawn(x, z, lookX, lookZ, cameraBehind = false) {
@@ -385,7 +394,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     placeCamera(0);
   }
 
-  return { controls, update, spawn, setDead, anim, get dead() { return dead; }, get haul() { return hauling; }, position: feetPos, velocity: vel, get facing() { return facing; }, get firstPerson() { return firstPerson; }, get grip() { return grip; }, get stamina() { return stamina; }, get sprintSpent() { return spent; }, get canGrip() { return !grip && !dead && !!gripInReach(); },
+  return { controls, update, spawn, setDead, setReveal, shake: (amount) => { shake = Math.min(1, Math.max(shake, amount)); }, anim, get dead() { return dead; }, get haul() { return hauling; }, position: feetPos, velocity: vel, get facing() { return facing; }, get grip() { return grip; }, get stamina() { return stamina; }, get sprintSpent() { return spent; }, get canGrip() { return !grip && !dead && !!gripInReach(); },
     // At a handle with the hands full: something has to be put down first.
     get gripBlocked() { return !grip && !dead && !!gripInReach(false); } };
 }

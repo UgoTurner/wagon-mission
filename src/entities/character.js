@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { mulberry32, surfaceHeight, WATER_LEVEL } from '../world/geography.js';
+import { dropSmallShadows } from '../core/shadows.js';
+import { mulberry32, surfaceHeight, roughness, aridGround, rockyGround, WATER_LEVEL } from '../world/geography.js';
 import { MarchingCubes } from 'three/examples/jsm/objects/MarchingCubes.js';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const rng = mulberry32(99);
 
@@ -592,7 +594,59 @@ function stitchMat(length) {
   const map = stitchTex.clone();
   map.repeat.set(Math.max(1, Math.round(length / 0.011)), 1);
   map.needsUpdate = true;
-  return new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, transparent: false, roughness: 0.8 });
+  const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, transparent: false, roughness: 0.8 });
+  mat.userData.stitch = true;
+  return mat;
+}
+
+// An outfit is built from dozens of small meshes (pockets, buttons, rivets, stitches), each one more
+// draw call for every farmer on screen. Those hanging from the same joint in the same material are
+// fused into one mesh. parts: a piece's meshes and groups, updated in place.
+let stitchShared;
+function mergeParts(parts) {
+  const groups = new Map();
+  const plain = (o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !o.children.length && !o.geometry.isInstancedBufferGeometry
+    && !Array.isArray(o.material) && !o.material.vertexColors && !o.geometry.morphAttributes.position;
+  for (const part of parts) part.traverse?.((o) => {
+    if (!plain(o) || !o.parent) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    // Small parts cast no shadow (see dropSmallShadows): kept apart so fusing them does not bring it back.
+    const small = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) * SCALE < 0.05;
+    const key = `${o.parent.uuid}|${o.material.userData.stitch ? 'stitch' : o.material.uuid}|${small}|${o.visible}|${o.renderOrder}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ mesh: o, small });
+  });
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const { mesh: first, small } = group[0];
+    const stitches = first.material.userData.stitch;
+    const geos = group.map(({ mesh }) => {
+      const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      // Each stitch has its dashes repeated by its own material: written into the mesh instead.
+      if (stitches) { const uv = g.attributes.uv, n = mesh.material.map.repeat.x; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * n); }
+      mesh.updateMatrix();
+      return g.applyMatrix4(mesh.matrix);
+    });
+    const merged = mergeGeometries(geos);
+    if (!merged) continue;
+    if (stitches) stitchShared ||= stitchMat(0);
+    const fused = new THREE.Mesh(merged, stitches ? stitchShared : first.material);
+    fused.castShadow = !small && first.castShadow;
+    fused.receiveShadow = first.receiveShadow;
+    fused.renderOrder = first.renderOrder;
+    first.parent.add(fused);
+    for (const { mesh } of group) {
+      mesh.parent.remove(mesh);
+      mesh.geometry.dispose();
+      if (stitches) { mesh.material.map.dispose(); mesh.material.dispose(); }
+      const i = parts.indexOf(mesh);
+      if (i >= 0) parts.splice(i, 1);
+    }
+    parts.push(fused);
+  }
 }
 
 function denimTexture(base = '#4a73a6') {
@@ -716,16 +770,16 @@ const DEFAULT_LOOK = { skin: '#5e37a3', root: '#5b33a0', tip: '#b48cf2', ribbon:
 // The characters players can pick in the lobby. badge: the colour shown on the lobby card's band.
 export const SKINS = [
   { id: 'farmer', name: 'Farmer', colors: DEFAULT_LOOK, badge: DEFAULT_LOOK.ribbon },
-  { id: 'cowboy', name: 'Cowboy', outfit: { top: 'western', hat: 'cowboyHat', hatColor: '#ff2a2a', boots: 'santiags' }, badge: '#ff2a2a',
+  { id: 'cowboy', name: 'Cowboy', outfit: { top: 'western', hat: 'cowboyHat', hatColor: '#ff2a2a', boots: 'santiags', pack: 'packLeather' }, badge: '#ff2a2a',
     colors: { skin: '#b0571f', root: '#a84f1a', tip: '#f4b56a', ribbon: '#c8452f' } },
-  { id: 'lumberjack', name: 'Lumberjack', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
+  { id: 'lumberjack', name: 'Lumberjack', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots', pack: 'packBedroll' }, badge: '#b8241e',
     colors: { skin: '#d9779c', root: '#cf6b93', tip: '#ffc4dc', ribbon: '#c8452f' } },
 ];
 // The women's versions: slimmer figure, no moustache but eyelashes and a triangle scarf; overalls,
 // western jeans and a shirt dress.
 SKINS.push(
   { ...SKINS[0], id: 'farmgirl', name: 'Farmgirl', body: 'f', face: { moustache: false, lashes: true },
-    outfit: { bottom: 'overalls', scarf: '#d23b2f', hair: 'hairBraids' } },
+    outfit: { bottom: 'overalls', scarf: '#d23b2f', hair: 'hairBraids', pack: 'packWicker' } },
   { ...SKINS[1], id: 'cowgirl', name: 'Cowgirl', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[1].outfit, bottom: 'jeansWestern', scarf: '#f2b705', hair: 'hairLong' } },
   { ...SKINS[2], id: 'lumberjill', name: 'Lumberjill', body: 'f', face: { moustache: false, lashes: true },
@@ -1575,15 +1629,105 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     });
   }
 
+  // A small bag hung from the belt, behind the left hip: off the fur, and clear of the axe on the right.
+  // Its parts are merged per material: every mesh here is one more draw call per farmer, and there
+  // can be ten farmers.
+  // fill(add): add(material, geometry, [x, y, z], [rx, ry, rz], [sx, sy, sz]) in the bag's own frame
+  // (x across, y up, z out from the hip); returns the belt loops' material.
+  const PACK_AT = 2.35, PACK_SIZE = 0.6;
+  function buildPack(keep, fill) {
+    const out = at(PACK_AT, WAIST, 1).sub(at(PACK_AT, WAIST, 0)).setY(0).normalize();
+    const up = new THREE.Vector3(0, 1, 0);
+    const frame = new THREE.Matrix4().makeBasis(up.clone().cross(out), up, out).setPosition(at(PACK_AT, WAIST, 0.035))
+      .scale(new THREE.Vector3(PACK_SIZE, PACK_SIZE, PACK_SIZE)).multiply(new THREE.Matrix4().makeTranslation(0, -0.17, 0));
+    const byMat = new Map();
+    const local = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const put = (mat, geo, m) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      g.applyMatrix4(m);
+      if (!byMat.has(mat)) byMat.set(mat, []);
+      byMat.get(mat).push(g);
+    };
+    const add = (mat, geo, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) =>
+      put(mat, geo, local.compose(new THREE.Vector3(...p), q.setFromEuler(e.set(...r)), new THREE.Vector3(...s)).premultiply(frame));
+    const strapMat = fill(add);
+    for (const side of [-1, 1]) add(strapMat, new THREE.BoxGeometry(0.035, 0.12, 0.014), [side * 0.07, 0.15, 0.004]);
+    for (const [mat, geos] of byMat) keep(new THREE.Mesh(mergeGeometries(geos), mat));
+  }
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 0.35, metalness: 0.6 });
+  // Two straps down the flap, each with its buckle.
+  function packBuckles(add, strap, z, top, length) {
+    for (const s of [-1, 1]) {
+      add(strap, new THREE.BoxGeometry(0.022, length, 0.008), [s * 0.07, top - length / 2, z]);
+      add(brassMat, new THREE.BoxGeometry(0.032, 0.024, 0.01), [s * 0.07, top - length * 0.7, z + 0.004]);
+    }
+  }
+  Object.assign(builders, {
+    // Farm rucksack: sand canvas, a darker flap and front pocket, leather straps.
+    packCanvas(keep) {
+      buildPack(keep, (add) => {
+        const canvas = new THREE.MeshStandardMaterial({ map: sharedTexture('canvas#b9a476', () => canvasTexture('#b9a476')), roughness: 0.95 });
+        const dark = new THREE.MeshStandardMaterial({ map: sharedTexture('canvas#8f7a52', () => canvasTexture('#8f7a52')), roughness: 0.95 });
+        const leather = new THREE.MeshStandardMaterial({ color: '#6e3b1a', roughness: 0.55 });
+        add(canvas, new RoundedBoxGeometry(0.27, 0.27, 0.13, 3, 0.045), [0, 0, 0.05]);
+        add(dark, new RoundedBoxGeometry(0.28, 0.12, 0.14, 3, 0.045), [0, 0.085, 0.052]);
+        add(dark, new RoundedBoxGeometry(0.15, 0.1, 0.05, 2, 0.02), [0, -0.065, 0.118]);
+        packBuckles(add, leather, 0.123, 0.12, 0.13);
+        return leather;
+      });
+    },
+    // Saddle-leather satchel: the flap comes most of the way down, closed by two buckled straps.
+    packLeather(keep) {
+      buildPack(keep, (add) => {
+        const leather = new THREE.MeshStandardMaterial({ color: '#9a5428', roughness: 0.5 });
+        const dark = new THREE.MeshStandardMaterial({ color: '#5e3219', roughness: 0.5 });
+        add(leather, new RoundedBoxGeometry(0.26, 0.24, 0.11, 3, 0.035), [0, 0, 0.045]);
+        add(dark, new RoundedBoxGeometry(0.27, 0.17, 0.12, 3, 0.035), [0, 0.042, 0.047]);
+        packBuckles(add, leather, 0.109, 0.1, 0.17);
+        return dark;
+      });
+    },
+    // Woodsman's pack: dark green canvas with a rolled check blanket strapped on top.
+    packBedroll(keep) {
+      buildPack(keep, (add) => {
+        const canvas = new THREE.MeshStandardMaterial({ map: sharedTexture('canvas#3f5a3a', () => canvasTexture('#3f5a3a')), roughness: 0.95 });
+        const dark = new THREE.MeshStandardMaterial({ map: sharedTexture('canvas#2f4530', () => canvasTexture('#2f4530')), roughness: 0.95 });
+        const blanket = new THREE.MeshStandardMaterial({ map: sharedTexture('blanket', () => plaidTexture('#b8241e')), roughness: 1 });
+        const leather = new THREE.MeshStandardMaterial({ color: '#4a2b16', roughness: 0.6 });
+        add(canvas, new RoundedBoxGeometry(0.25, 0.22, 0.12, 3, 0.04), [0, -0.03, 0.05]);
+        add(dark, new RoundedBoxGeometry(0.26, 0.09, 0.13, 3, 0.04), [0, 0.04, 0.052]);
+        add(blanket, new THREE.CapsuleGeometry(0.052, 0.24, 6, 14), [0, 0.125, 0.055], [0, 0, Math.PI / 2]);
+        for (const s of [-1, 1]) add(leather, new THREE.TorusGeometry(0.055, 0.008, 6, 20), [s * 0.085, 0.125, 0.055], [0, Math.PI / 2, 0]);
+        return leather;
+      });
+    },
+    // Wicker creel, a checked cloth tucked over what is in it.
+    packWicker(keep) {
+      buildPack(keep, (add) => {
+        const weave = sharedTexture('wicker', () => { const t = canvasTexture('#c79a4e'); t.repeat.set(10, 6); return t; });
+        const wicker = new THREE.MeshStandardMaterial({ map: weave, roughness: 0.9, side: THREE.DoubleSide });
+        const cloth = new THREE.MeshStandardMaterial({ map: sharedTexture('creelCloth', () => bandanaTexture('#d23b2f')), roughness: 0.9 });
+        const leather = new THREE.MeshStandardMaterial({ color: '#6e3b1a', roughness: 0.55 });
+        const squash = [1, 1, 0.72], z = 0.085;
+        add(wicker, new THREE.LatheGeometry([[0, -0.14], [0.1, -0.14], [0.115, -0.06], [0.135, 0.12]].map(([r, y]) => new THREE.Vector2(r, y)), 28), [0, 0, z], [0, 0, 0], squash);
+        add(wicker, new THREE.TorusGeometry(0.135, 0.012, 6, 28), [0, 0.12, z], [Math.PI / 2, 0, 0], [1, 0.72, 1]);
+        add(cloth, new THREE.SphereGeometry(0.125, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0.1, z], [0, 0, 0], [1, 0.35, 0.72]);
+        return leather;
+      });
+    },
+  });
+
   // Pieces shaped on the body exist once per figure.
-  const SHAPED = new Set(['torso', 'tank', 'shorts', 'western', 'flannel', 'jeansWestern', 'skirtPlaid', 'overalls', 'scarf']);
+  const SHAPED = new Set(['torso', 'tank', 'shorts', 'western', 'flannel', 'jeansWestern', 'skirtPlaid', 'overalls', 'scarf', 'packCanvas', 'packLeather', 'packBedroll', 'packWicker']);
   const pieceKey = (name, body) => (SHAPED.has(name) ? `${name}@${body}` : name);
   const pieces = { 'torso@m': [torso], 'tank@m': farmerTop, 'shorts@m': shortsParts, rubber: farmerBoots, straw: [strawHat] };
+  Object.values(pieces).forEach(mergeParts);
   function piece(name, body) {
     const key = pieceKey(name, body);
     if (!pieces[key]) {
       const parts = [];
       withBody(body, () => builders[name](keepIn(parts), parts));
+      mergeParts(parts);
       pieces[key] = parts;
     }
     return pieces[key];
@@ -1595,7 +1739,10 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   };
 
   // Animation state.
-  const dust = createDust();
+  const dust = createDust(), breath = createBreath();
+  // climb: how steep the way up is while holding the wagon; slipW: boots skidding against a wagon that will not move.
+  let climb = 0, slipW = 0, realSpeed = 0, breathIn = 0;
+  const lastAt = new THREE.Vector3(NaN, 0, 0), breathDir = new THREE.Vector3();
   let t = 0, walk = 0, phase = 0, gaitW = 0, lookTimer = 1, squash = 0, squashVel = 0;
   const bodyInvM = new THREE.Matrix4(), footV = new THREE.Vector3();
 
@@ -1684,6 +1831,22 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     crankA = crank ?? crankA + dt * 7 * effort;
     drinkW = THREE.MathUtils.damp(drinkW, pose === 'drink' ? 1 : 0, 9, dt);
     strain = THREE.MathUtils.damp(strain, pose ? effort : 0, 5, dt);
+    // How hard the work is gets read off the world here, not sent over the network, so every farmer
+    // on every screen shows it: the slope under them, and whether they are getting anywhere.
+    const fwdX = Math.sin(root.rotation.y), fwdZ = Math.cos(root.rotation.y), px = root.position.x, pz = root.position.z;
+    const onWagon = pose === 'push' || pose === 'pull';
+    const rise = onWagon ? (surfaceHeight(px + fwdX, pz + fwdZ, root.position.y + 0.5) - surfaceHeight(px - fwdX, pz - fwdZ, root.position.y + 0.5)) / 2 * dir : 0;
+    climb = THREE.MathUtils.damp(climb, THREE.MathUtils.clamp(rise / 0.18, 0, 1) * Math.min(1, effort), 4, dt);
+    const moved = lastAt.x === lastAt.x && dt > 0 ? Math.hypot(px - lastAt.x, pz - lastAt.z) / dt : 0;
+    lastAt.copy(root.position);
+    realSpeed = THREE.MathUtils.damp(realSpeed, Math.min(moved, 12), 10, dt);
+    slipW = THREE.MathUtils.damp(slipW, onWagon && effort > 0.5 && realSpeed < 0.25 ? 1 : 0, 6, dt);
+    // Out of breath when sprinting or heaving: a puff from the mouth, plain to see in cold air.
+    breath.update(dt, root.parent);
+    if (Math.max(sprint && speed > 3 ? 1 : 0, strain * (0.35 + 0.65 * climb), slipW * 0.8) > 0.5) {
+      breathIn -= dt;
+      if (breathIn <= 0) { breathIn = 0.6; breath.puff(mouth, breathDir.set(fwdX, 0.3, fwdZ)); }
+    } else breathIn = Math.min(breathIn, 0.15);
     dizzy = Math.max(0, dizzy - dt);
     const holding = pushW + pullW + ropeW + crankW;
     dust.update(dt, root.parent);
@@ -1726,7 +1889,7 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     const flipA = flipT < 1 ? flipDir * Math.PI * 2 * (1 - (1 - flipT) ** 2) : 0;
     // Leaning into the wagon, harder with effort.
     // Pushers lean their weight into the tailgate; pullers stay fairly upright so their hands reach the bar behind.
-    body.rotation.x = (0.04 + run * 0.08) * gaitW + pushW * (0.16 + 0.1 * strain) + pullW * (0.06 + 0.06 * strain)
+    body.rotation.x = (0.04 + run * 0.08) * gaitW + pushW * (0.16 + 0.1 * strain + 0.15 * climb) + pullW * (0.06 + 0.06 * strain + 0.1 * climb)
       // Hauling on a rope: sitting back against it.
       - ropeW * (0.1 + 0.22 * strain)
       // Cranking: the back rocks forward as the handle goes away (sin > 0) and down, so the fists stay on it.
@@ -1740,10 +1903,12 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     body.position.y = (settle * THREE.MathUtils.lerp(0.02, -0.04, run) - 0.03 - 0.03 * run) * gaitW - 0.008
       + FLIP_PIVOT * (1 - Math.cos(flipA))
       // Knees bent at the winch, dipping as the handle goes down.
-      - crankW * (0.05 - 0.035 * Math.cos(crankA));
+      - crankW * (0.05 - 0.035 * Math.cos(crankA))
+      // Getting low to shove uphill.
+      - (pushW + pullW) * 0.04 * climb;
     body.position.z = -FLIP_PIVOT * Math.sin(flipA);
     // Straining against a wagon that will not budge: a little shudder.
-    body.position.x = Math.sin(t * 55) * 0.006 * strain * Math.max(0, 1 - speed / 0.6);
+    body.position.x = Math.sin(t * 55) * 0.006 * Math.max(strain * Math.max(0, 1 - speed / 0.6), slipW);
     body.updateMatrix();
     bodyInvM.copy(body.matrix).invert();
 
@@ -1753,19 +1918,27 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       const { hip, knee, ankle, side } = leg;
       const p = (phase + (side > 0 ? 0.5 : 0)) % 1;
       // Heel just struck the ground (phase wrapped): a little puff of dust.
-      if (p < leg.lastP && gaitW > 0.6 && grounded) dust.puff(ankle, 0.6 + run * 0.6);
+      // More of it off bare earth and stones than off the meadow.
+      if (p < leg.lastP && gaitW > 0.6 && grounded) {
+        const dusty = Math.max(aridGround(px, pz), rockyGround(px, pz), roughness(px, pz), 0.12);
+        dust.puff(ankle, (0.6 + run * 0.6) * (0.7 + 0.6 * dusty));
+      }
+      // The planted boot loses its hold and scrapes back.
+      const skidAt = stance * 0.55;
+      if (leg.lastP < skidAt && p >= skidAt && slipW > 0.5) dust.puff(ankle, 0.9);
       leg.lastP = p;
+      const skid = dir * slipW * 0.12;
       const heelStrike = THREE.MathUtils.lerp(-0.32, -0.12, run), toeOff = THREE.MathUtils.lerp(0.55, 0.8, run);
       let fz, lift, pitch;
       if (p < stance) {
         const u = p / stance;
-        fz = stride * (0.5 - u) * dir;
+        fz = stride * (0.5 - u) * dir - skid * THREE.MathUtils.smoothstep(u, 0.55, 1);
         lift = 0;
         pitch = u < 0.2 ? heelStrike * (1 - THREE.MathUtils.smoothstep(u, 0, 0.2))
           : toeOff * THREE.MathUtils.smoothstep(u, 0.55, 1);
       } else {
         const v = (p - stance) / (1 - stance);
-        fz = stride * (THREE.MathUtils.smootherstep(v, 0, 1) - 0.5) * dir;
+        fz = stride * (THREE.MathUtils.smootherstep(v, 0, 1) - 0.5) * dir - skid * (1 - THREE.MathUtils.smoothstep(v, 0, 0.3));
         lift = Math.sin(Math.PI * Math.pow(v, 0.8)) * THREE.MathUtils.lerp(0.07, 0.2, run);
         pitch = THREE.MathUtils.lerp(toeOff, heelStrike, THREE.MathUtils.smoothstep(v, 0.1, 0.85));
       }
@@ -1912,14 +2085,28 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   root.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
   return {
     root, update, height: 1.93 * SCALE,
-    // Dress as another skin: fur colours, face and outfit (top, shorts, hat, boots; see SKINS).
+    // For a farmer who leaves the game: frees what was made for them alone (once off the scene).
+    dispose() {
+      dust.dispose();
+      breath.dispose();
+      root.traverse((o) => {
+        const i = furMeshes.indexOf(o);
+        if (i >= 0) furMeshes.splice(i, 1);
+        o.geometry?.dispose();
+        for (const m of [o.material ?? []].flat()) {
+          if (m.map && !isShared(m.map)) m.map.dispose();
+          m.dispose();
+        }
+      });
+    },
+    // Dress as another skin: fur colours, face and outfit (top, shorts, hat, boots, pack; see SKINS).
     // body: 'm' (the farmer's figure) or 'f'; outfit.bottom is 'shorts' (in outfit.shorts cloth), a
     // skirt or trousers; outfit.scarf: a scarf colour.
     setSkin({ colors: look, outfit, face, body = 'm' }) {
       moustache.visible = face?.moustache ?? true;
       for (const e of eyes) e.lashes.visible = !!face?.lashes;
-      const wear = { top: 'tank', bottom: 'shorts', shorts: 'denim', hat: 'straw', boots: 'rubber', ...outfit };
-      const names = ['torso', wear.top, wear.bottom, wear.hat, wear.boots, ...(wear.scarf ? ['scarf'] : []), ...(wear.hair ? ['hairCap', wear.hair] : [])];
+      const wear = { top: 'tank', bottom: 'shorts', shorts: 'denim', hat: 'straw', boots: 'rubber', pack: 'packCanvas', ...outfit };
+      const names = ['torso', wear.top, wear.bottom, wear.hat, wear.boots, wear.pack, ...(wear.scarf ? ['scarf'] : []), ...(wear.hair ? ['hairCap', wear.hair] : [])];
       for (const name of names) piece(name, body);
       const worn = names.map((n) => pieceKey(n, body));
       hasHair = !!wear.hair;
@@ -1942,6 +2129,8 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       // Fur hidden under a shirt (2) or the tank top (1).
       const fur = body === 'm' ? torsoFur : pieces[pieceKey('torso', body)].fur;
       fur.uniforms.uTank.value = wear.top === 'tank' ? 1 : 2;
+      // Outfit pieces are built when first worn: their small parts (rivets, stitches) cast no shadow.
+      dropSmallShadows(root, 0.05);
     },
     // Things worn on the body (in the unscaled body space, so they sway with it).
     attach: (obj) => rig.add(obj),
@@ -1962,8 +2151,15 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   };
 }
 
-// Soft dust puffs kicked up by the boots; a small pool of sprites living in world space.
-function createDust() {
+// Textures every farmer shares: made once, and left alone when one farmer is disposed of.
+const sharedTextures = new Map();
+function sharedTexture(key, make) {
+  if (!sharedTextures.has(key)) sharedTextures.set(key, make());
+  return sharedTextures.get(key);
+}
+const isShared = (tex) => [...sharedTextures.values()].includes(tex);
+
+function dustTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d');
@@ -1974,6 +2170,12 @@ function createDust() {
   g.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Soft dust puffs kicked up by the boots; a small pool of sprites living in world space.
+function createDust() {
+  const tex = sharedTexture('dust', dustTexture);
   const group = new THREE.Group();
   const pool = Array.from({ length: 18 }, () => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
@@ -1984,6 +2186,7 @@ function createDust() {
   let next = 0;
   const at = new THREE.Vector3();
   return {
+    dispose() { group.removeFromParent(); for (const d of pool) d.sprite.material.dispose(); },
     puff(ankle, strength) {
       ankle.getWorldPosition(at);
       at.y -= 0.09;
@@ -2012,9 +2215,73 @@ function createDust() {
   };
 }
 
+// How cold the air is (0..1): breath shows as a faint wisp in the warm and a white cloud in the cold.
+let chill = 0;
+export function setChill(k) { chill = k; }
+
+function breathTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.8)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+}
+
+function createBreath() {
+  const tex = sharedTexture('breath', breathTexture);
+  const group = new THREE.Group();
+  const pool = Array.from({ length: 4 }, () => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+    sprite.visible = false;
+    group.add(sprite);
+    return { sprite, age: 1, vel: new THREE.Vector3() };
+  });
+  let next = 0;
+  return {
+    dispose() { group.removeFromParent(); for (const d of pool) d.sprite.material.dispose(); },
+    puff(mouth, dir) {
+      const d = pool[next++ % pool.length];
+      mouth.getWorldPosition(d.sprite.position);
+      d.vel.copy(dir).multiplyScalar(0.35);
+      d.age = 0;
+    },
+    update(dt, scene) {
+      if (scene && group.parent !== scene) scene.add(group);
+      for (const d of pool) {
+        if (d.age >= 1) continue;
+        d.age = Math.min(1, d.age + dt / 0.9);
+        d.vel.multiplyScalar(Math.exp(-2.5 * dt));
+        d.sprite.position.addScaledVector(d.vel, dt);
+        d.sprite.scale.setScalar(0.05 + d.age * 0.16);
+        d.sprite.material.opacity = (0.08 + 0.42 * chill) * Math.sin(Math.PI * Math.sqrt(d.age));
+        d.sprite.visible = d.age < 1;
+      }
+    },
+  };
+}
+
 // Sulley-style fur rendered as stacked shells: each shell is the mesh pushed out along its
 // normals and only keeps the fragments where a strand reaches that height.
+// Thirty shells are thirty times the body's triangles: fewer are drawn from afar and on slow machines.
 const FUR_LAYERS = 30;
+const furMeshes = [];
+const furAt = new THREE.Vector3();
+// maxLayers: the quality's cap, for fur right by the camera; a third of it is left past 22 m.
+// crowd: how many farmers are in the game. They all stand round the wagon, right by the camera, so
+// distance spares nothing: past three, the layers are shared out between them instead.
+export function updateFurDetail(cameraPos, maxLayers = FUR_LAYERS, crowd = 1) {
+  const share = Math.min(1, 3 / crowd);
+  for (const fur of furMeshes) {
+    const near = 1 - THREE.MathUtils.smoothstep(furAt.setFromMatrixPosition(fur.matrixWorld).distanceTo(cameraPos), 5, 22);
+    const layers = Math.max(4, Math.round(Math.min(maxLayers, FUR_LAYERS) * (0.33 + 0.67 * near) * share));
+    fur.geometry.instanceCount = layers;
+    fur.material.uniforms.uLayers.value = layers;
+  }
+}
 const furUniforms = {
   uSun: { value: new THREE.Vector3(-0.47, 0.83, -0.3).normalize() },
   uSunColor: { value: new THREE.Color('#ffe4b8').multiplyScalar(1.6) },
@@ -2054,6 +2321,7 @@ export function addFur(mesh, { length = 0.035, density = 90, spots = true, toBod
     fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uLength: { value: length },
+      uLayers: { value: FUR_LAYERS },
       uDensity: { value: density },
       uSpots: { value: spots ? 1 : 0 },
       uToBody: { value: toBody },
@@ -2068,13 +2336,14 @@ export function addFur(mesh, { length = 0.035, density = 90, spots = true, toBod
       #include <fog_pars_vertex>
       uniform float uLength;
       uniform mat4 uToBody;
+      uniform float uLayers;
       varying float vH;
       varying vec3 vObj;
       varying vec3 vBody;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
       void main() {
-        vH = (float(gl_InstanceID) + 1.0) / ${FUR_LAYERS.toFixed(1)};
+        vH = (float(gl_InstanceID) + 1.0) / uLayers;
         vec3 p = position + normal * vH * uLength;
         // Strands droop a little under their own weight.
         p.y -= vH * vH * uLength * 0.6;
@@ -2169,5 +2438,6 @@ export function addFur(mesh, { length = 0.035, density = 90, spots = true, toBod
   const fur = new THREE.Mesh(geo, mat);
   fur.frustumCulled = false;
   mesh.add(fur);
+  furMeshes.push(fur);
   return fur;
 }

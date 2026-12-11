@@ -34,7 +34,16 @@ export function createLighting(renderer, scene, sunDir) {
     lightUp.setFromMatrixColumn(lightBasis, 1);
   }
   setShadowDir(sunDir);
-  const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+  let texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+  // Off, or a smaller map, for slow machines; the old map is dropped so the renderer makes it anew.
+  function setShadows(on, size) {
+    sun.castShadow = on;
+    if (sun.shadow.mapSize.x === size) return;
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    texel = (sc.right - sc.left) / size;
+  }
 
   function update(lightDir, focus) {
     // Only re-aim the shadows in small steps: a light that moves every frame makes shadow edges crawl.
@@ -47,5 +56,5 @@ export function createLighting(renderer, scene, sunDir) {
     sun.position.copy(sun.target.position).addScaledVector(shadowDir, 150);
   }
 
-  return { hemi, sun, update };
+  return { hemi, sun, update, setShadows };
 }

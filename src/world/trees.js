@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, mulberry32 } from './geography.js';
+import { WIND } from '../core/glsl.js';
 
 function barkTexture() {
   const c = document.createElement('canvas');
@@ -73,9 +74,19 @@ function leafTexture() {
     g.beginPath(); g.moveTo(-len, 0); g.lineTo(len * 0.9, 0); g.stroke();
     g.restore();
   }
-  const t = new THREE.CanvasTexture(c);
+  // Outside the leaves the canvas holds black, and stray colours where its own smoothing left a trace:
+  // sampled at a leaf's edge they drew a rim around it. Leaf green everywhere, the cut-out left to alpha.
+  const img = g.getImageData(0, 0, c.width, c.height), px = img.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 250) { px[i] = 122; px[i + 1] = 184; px[i + 2] = 104; }
+  }
+  const t = new THREE.DataTexture(px, c.width, c.height);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
   t.anisotropy = 4;
+  t.needsUpdate = true;
   return t;
 }
 
@@ -450,19 +461,20 @@ export const sharedBark = () => (barkShared ??= barkTexture());
 export function leafMaterial(uniforms) {
   const leafMat = new THREE.MeshLambertMaterial({
     map: leafTexture(),
+    // No alpha-to-coverage: its half-covered edge pixels let the bright sky through, a pale rim round every leaf.
     alphaTest: 0.5,
-    alphaToCoverage: true,
     side: THREE.DoubleSide,
     emissive: '#24380f',
   });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute vec3 aLeafNormal;')
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nattribute vec3 aLeafNormal;\n${WIND}`)
       // Normals point out of the canopy so the crown shades like one soft volume.
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = transpose(mat3(instanceMatrix)) * aLeafNormal;')
-      // Cards always face the camera (random spin in their plane): a flat card seen edge-on
-      // used to read as a long thin "javelin" through the crown.
+      // Cards face the camera (random spin in their plane): a flat card seen edge-on used to read as a
+      // long thin "javelin" through the crown. They face where it stands, not where it looks: turning
+      // the view then leaves every card still, where it used to reshuffle them all.
       .replace(
         '#include <project_vertex>',
         `vec4 leafCenter = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -473,14 +485,17 @@ export function leafMaterial(uniforms) {
           // Per-leaf flutter fades with distance: sub-pixel motion only reads as flicker.
           float near = 1.0 - smoothstep(20.0, 60.0, distance(rw, cameraPosition));
           vec3 w = vec3(sin(uTime * 1.9 + rw.x * 0.7 + rw.y), sin(uTime * 2.6 + rw.z * 0.9) * 0.5, sin(uTime * 1.4 + rw.z * 0.5 + rw.x * 0.3)) * 0.025 * near;
-          float sway = (sin(uTime * 0.6 + rw.x * 0.05) * 0.5 + 0.5) * clamp((rw.y - 4.0) / 12.0, 0.0, 1.0);
-          w.xz += vec2(1.0, 0.35) * sway * 0.1;
+          // The crown leans with the same gusts that cross the grass below.
+          float sway = windGust(rw.xz, uTime) * clamp((rw.y - 4.0) / 12.0, 0.0, 1.0);
+          w.xz += WIND_DIR * sway * 0.12;
           leafCenter.xyz += w;
         }
         float leafSize = length(instanceMatrix[0].xyz);
         vec2 corner = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * position.xy * leafSize;
+        vec3 toCam = normalize(cameraPosition - leafCenter.xyz);
+        vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + vec3(1e-4, 0.0, 0.0));
+        leafCenter.xyz += side * corner.x + cross(toCam, side) * corner.y;
         vec4 mvPosition = viewMatrix * leafCenter;
-        mvPosition.xy += corner;
         gl_Position = projectionMatrix * mvPosition;`
       );
     shader.fragmentShader = shader.fragmentShader
@@ -494,7 +509,7 @@ export function leafMaterial(uniforms) {
           float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
           diffuseColor.a *= 1.0 + mip * 0.3;
           diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);
-          if (diffuseColor.a < 0.01) discard;
+          if (diffuseColor.a < 0.5) discard;
         }`
       );
   };

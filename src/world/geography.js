@@ -210,6 +210,7 @@ export function shapeGround(shapes) {
     const len = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z);
     return { ...r, ux: (r.to.x - r.from.x) / len, uz: (r.to.z - r.from.z) / len };
   });
+  vertexHeights.fill(NaN);
 }
 const lerpProfile = (profile, t) => {
   for (let i = 1; i < profile.length; i++) {
@@ -304,11 +305,24 @@ export function cloverAmount(x, z) {
 
 // Height of the rendered terrain mesh (its triangles), which can differ from heightAt by a few
 // centimetres between vertices; feet must sit on what is drawn.
+// The mesh's vertex heights are kept as they are worked out: heightAt costs microseconds of noise, and
+// the feet, wheels and rope ask for the ground hundreds of times a frame. NaN: not worked out yet;
+// shapeGround() empties it.
+const VN = TERRAIN_SEG + 1, CELL = WORLD_SIZE / TERRAIN_SEG;
+const vertexHeights = new Float32Array(VN * VN).fill(NaN);
+// Height of the terrain vertex in column i, row k (x and z growing with them).
+export function vertexHeight(i, k) {
+  const x = -WORLD_SIZE / 2 + i * CELL, z = -WORLD_SIZE / 2 + k * CELL;
+  if (i < 0 || k < 0 || i >= VN || k >= VN) return heightAt(x, z);
+  const o = k * VN + i;
+  let h = vertexHeights[o];
+  if (h !== h) h = vertexHeights[o] = heightAt(x, z);
+  return h;
+}
 export function groundHeight(x, z) {
-  const cell = WORLD_SIZE / TERRAIN_SEG;
-  const gx = (x + WORLD_SIZE / 2) / cell, gz = (z + WORLD_SIZE / 2) / cell;
+  const gx = (x + WORLD_SIZE / 2) / CELL, gz = (z + WORLD_SIZE / 2) / CELL;
   const ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
-  const h = (i, k) => heightAt(-WORLD_SIZE / 2 + i * cell, -WORLD_SIZE / 2 + k * cell);
+  const h = vertexHeight;
   // Same diagonal split as PlaneGeometry.
   if (fx + fz <= 1) {
     const a = h(ix, iz);
