@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MSG, makeCode, peerIdFor, normalizeCode, validate } from '../../src/net/protocol.js';
+import { MSG, makeCode, peerIdFor, normalizeCode, inviteLink, invitedCode, validate } from '../../src/net/protocol.js';
 
 const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
@@ -17,6 +17,14 @@ test('normalizeCode', () => {
   assert.equal(normalizeCode('AB0CD'), null);
   assert.equal(normalizeCode('ABCD'), null);
   assert.equal(normalizeCode(42), null);
+});
+
+test('an invite link carries the code and nothing else from the address', () => {
+  const link = inviteLink('AB3CD', 'https://someone.github.io/wagon-mission/?debug&join=OLD#x');
+  assert.equal(link, 'https://someone.github.io/wagon-mission/?join=AB3CD');
+  assert.equal(invitedCode(new URL(link).search), 'AB3CD');
+  assert.equal(invitedCode('?join=nope'), null);
+  assert.equal(invitedCode(''), null);
 });
 
 test('peerIdFor', () => {

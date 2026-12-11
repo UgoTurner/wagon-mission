@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { surfaceHeight, WATER_LEVEL, keepInPlay } from '../world/geography.js';
-import { DROP_KEY } from '../game/interact.js';
+import { PLANT_KEY } from '../game/interact.js';
 
 const EYE = 1.05;
 const SENSITIVITY = 0.0021;
@@ -20,7 +20,7 @@ const BURST_RESTART = 0.3;
 
 // Moves the little farmer; the camera either follows behind (third person, default)
 // or sits at eye level (first person). V toggles between the two. F grabs or lets go of the wagon.
-// E (or the left button) calls onUse(position, facing, 0), G onUse(position, facing, DROP_KEY), bag key n
+// E (or the left button) calls onUse(position, facing, 0), G onUse(position, facing, PLANT_KEY), bag key n
 // onUse(position, facing, n): the item chains run on whichever machine owns the items.
 
 export function createPlayer(camera, domElement, colliders, getDynamicColliders, character, wagon, rope, milk, fire, bridge, actors, onUse) {
@@ -76,7 +76,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     if (e.code === 'KeyE' && !e.repeat) pressUse();
     const key = bagKey(e);
     if (key && !e.repeat) pressUse(key);
-    if (e.code === 'KeyG' && !e.repeat) pressUse(DROP_KEY);
+    if (e.code === 'KeyG' && !e.repeat) pressUse(PLANT_KEY);
     if (e.code === 'Space' && controls.isLocked) {
       // The page would scroll.
       e.preventDefault();
@@ -104,7 +104,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
 
   // Grab the closest free place in reach: at the tailgate to push, on the drawbar tip to pull.
   // No rope in the hands, no torch, no axe or plank.
-  const handsTaken = () => !!(rope?.holding(me()) || fire?.holding(me()) || bridge?.busy(me()));
+  const handsTaken = () => !!(rope?.holding(me()) || rope?.helping(me()) || fire?.holding(me()) || bridge?.busy(me()));
   function gripInReach(freeHands = true) {
     if (!wagon || wagon.falling || !grounded || stun > 0 || handsTaken() === freeHands) return null;
     let best = null, bestD = 1.4;
@@ -174,7 +174,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
 
   // The plain part of the last animation state, for other players' screens (torch, axe and carry are
   // what the character shows in hand).
-  const ANIM_DEFAULTS = { speed: 0, grounded: true, sprint: false, verticalSpeed: 0, pose: null, effort: 0, dir: 1, torch: false, axe: false, carry: false };
+  const ANIM_DEFAULTS = { speed: 0, grounded: true, sprint: false, verticalSpeed: 0, pose: null, effort: 0, dir: 1, torch: false, axe: false, carry: false, crank: null };
   const anim = { ...ANIM_DEFAULTS };
   function animate(dt, opts) {
     for (const k in anim) anim[k] = opts[k] ?? ANIM_DEFAULTS[k];
@@ -257,7 +257,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     // A plank is heavy: no running with it.
     const carrying = bridge?.carrying(me());
     // Hauling on the rope is a burst; running about drains the same bar more slowly.
-    const holdsRope = !!rope?.holding(me());
+    const leadsRope = !!rope?.holding(me()), holdsRope = leadsRope || !!rope?.helping(me());
     const sprint = burst(dt, (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !carrying && (holdsRope || move.lengthSq() > 0), holdsRope ? BURST_TIME : RUN_TIME);
     const speed = (sprint ? 8 : carrying ? 3.2 : 4.2) * (inWater ? 0.55 : 1);
     // Snappy starts, stops and air control.
@@ -308,7 +308,7 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
     if (fire?.holding(me())) haul.x = haul.y = 0;
     else { haul.x = move.x; haul.y = move.z; }
     const ropeSprint = sprint && holdsRope;
-    const roped = holdsRope ? rope.limitFeet(feetPos, haul) : null;
+    const roped = leadsRope ? rope.limitFeet(feetPos, haul) : holdsRope ? rope.follow(me(), feetPos, haul) : null;
     hauling = roped ? Object.assign(ropeHaul, { x: haul.x, y: haul.y, sprint: ropeSprint, power: milk?.power(me()) ?? 1 }) : null;
 
     const g = groundAt(feetPos.x, feetPos.z);
@@ -344,7 +344,9 @@ export function createPlayer(camera, domElement, colliders, getDynamicColliders,
       const moved = Math.hypot(feetPos.x - prevX, feetPos.z - prevZ) / Math.max(dt, 1e-4);
       const back = (feetPos.x - prevX) * Math.sin(facing) + (feetPos.z - prevZ) * Math.cos(facing) < 0;
       const speed = Math.max(moved, roped.pull * 0.7);
-      animate(dt, { speed, grounded, sprint, pose: 'rope', effort: roped.pull, dir: back || roped.pull > 0 ? -1 : 1, hands: roped.hands, torch: fire?.holding(me()) });
+      // At the winch the farmer stands still and turns the crank.
+      if (roped.crank !== undefined) animate(dt, { speed: 0, grounded, sprint, pose: 'crank', effort: roped.pull, crank: roped.crank, hands: roped.hands });
+      else animate(dt, { speed, grounded, sprint, pose: 'rope', effort: roped.pull, dir: back || roped.pull > 0 ? -1 : 1, hands: roped.hands, torch: fire?.holding(me()) });
     } else animate(dt, { speed: horizontal, grounded, sprint, verticalSpeed: grounded ? lastVerticalSpeed : vel.y, pose: milk?.drinking(me()) ? 'drink' : null, torch: fire?.holding(me()),
       axe: bridge?.holdingAxe(me()), chop: chopping, carry: carrying });
     if (grounded) lastVerticalSpeed = 0;

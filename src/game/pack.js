@@ -1,5 +1,6 @@
 // The wolf pack's rules, kept apart from the meshes and the steering so they can be tested.
-export const PACK_MAX = 5;
+// Seven wolves for a full game of ten: the pack keeps growing with the team.
+export const PACK_MAX = 7;
 export const FLEE_TIME = 6;
 export const BITE_REACH = 1.5;
 export const BITE_COOLDOWN = 1.5;

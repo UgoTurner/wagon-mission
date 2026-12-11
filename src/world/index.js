@@ -12,6 +12,7 @@ import { createFence, fenceLine } from './fence.js';
 import { bridgeLayout } from './bridge.js';
 import { createTrees } from './trees.js';
 import { createBushes } from './bushes.js';
+import { createForest } from './forest.js';
 import { createClover } from './clover.js';
 import { createBirds } from '../fauna/birds.js';
 import { createPollen } from '../fauna/pollen.js';
@@ -36,9 +37,9 @@ export function createWorld({ renderer, scene, uniforms, sunDir, placeFlags }) {
     { x: riverX(105) + 30, z: 105, scale: 1.2 },
   ].filter((t) => riverDistance(t.x, t.z) > 14);
   const nearTree = (x, z, r) => treeSpots.some((t) => Math.hypot(x - t.x, z - t.z) < r);
-  // Level 3 crossing: the bridge, the trees to fell and the axe stump stay clear of rocks and bushes.
+  // Level 3 crossing: the bridge, the trees to fell and the axe stumps stay clear of rocks and bushes.
   const crossing = bridgeLayout();
-  const nearCrossing = (x, z) => crossing.blocks(x, z) || [...crossing.trees, crossing.stump].some((t) => Math.hypot(x - t.x, z - t.z) < 3);
+  const nearCrossing = (x, z) => crossing.blocks(x, z) || [...crossing.trees, ...crossing.stumps].some((t) => Math.hypot(x - t.x, z - t.z) < 3);
 
   // Each level's flag: { center, from, fade } (see levels/index.js).
   const flagSpots = placeFlags({ climbOak, millPos, crossing });
@@ -84,6 +85,8 @@ export function createWorld({ renderer, scene, uniforms, sunDir, placeFlags }) {
   scene.add(clouds);
   const trees = createTrees(treeSpots, uniforms);
   scene.add(trees.group);
+  const forest = createForest(uniforms);
+  scene.add(forest.group);
   const bushes = createBushes(uniforms, isBlocked, (x, z) => nearTree(x, z, 4) || Math.hypot(x - spawn.x, z - spawn.z) < 7);
   scene.add(bushes.group);
   const clover = createClover(uniforms, isBlocked);
@@ -100,7 +103,7 @@ export function createWorld({ renderer, scene, uniforms, sunDir, placeFlags }) {
 
   const fence = createFence(ranchLine);
   scene.add(fence.group);
-  const staticColliders = [...rocks.colliders, ...passRocks.colliders, ...trees.colliders, ...bushes.colliders, ...mill.userData.colliders, { x: millPos.x, z: millPos.z, r: 3.4 }, ...fence.colliders];
+  const staticColliders = [...rocks.colliders, ...passRocks.colliders, ...trees.colliders, forest.ropeStump, ...bushes.colliders, ...mill.userData.colliders, { x: millPos.x, z: millPos.z, r: 3.4 }, ...fence.colliders];
 
   function update(dt, camera, playerPos) {
     mill.userData.update(dt);
@@ -113,5 +116,5 @@ export function createWorld({ renderer, scene, uniforms, sunDir, placeFlags }) {
     fish.update(dt, camera.position);
   }
 
-  return { sky, parts, millPos, spawn, treeSpots, climbOak, flagSpots, crossing, isBlocked, pasture, flowers, rocks, passRocks, clouds, trees, bushes, clover, fish, birds, butterflies, mill, fence, staticColliders, update };
+  return { sky, parts, millPos, spawn, treeSpots, climbOak, flagSpots, crossing, isBlocked, pasture, flowers, rocks, passRocks, clouds, trees, forest, bushes, clover, fish, birds, butterflies, mill, fence, staticColliders, update };
 }

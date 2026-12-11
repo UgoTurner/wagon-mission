@@ -1,16 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createVote } from '../../src/game/vote.js';
+import { createVote, votesNeeded } from '../../src/game/vote.js';
 
-test('the restart passes only once every player said yes', () => {
-  const vote = createVote();
-  const players = ['a', 'b', 'c'];
-  assert.equal(vote.press('a', players), false);
-  assert.equal(vote.press('a', players), false);
-  assert.equal(vote.press('b', players), false);
-  assert.deepEqual(vote.yes, ['a', 'b']);
-  assert.equal(vote.press('c', players), true);
-  assert.equal(vote.open, false);
+test('the restart passes once more than half the players said yes', () => {
+  // [players, yes needed]
+  for (const [count, needed] of [[1, 1], [2, 2], [3, 2], [4, 3], [10, 6]]) {
+    const players = Array.from({ length: count }, (_, i) => `p${i}`);
+    const vote = createVote();
+    assert.equal(votesNeeded(count), needed);
+    assert.equal(vote.press('p0', players), needed === 1, `${count} players, pressing twice counts once`);
+    for (let i = 0; i < needed - 1; i++) assert.equal(vote.press(players[i], players), false, `${count} players, yes ${i + 1}`);
+    if (needed > 1) {
+      assert.deepEqual(vote.yes, players.slice(0, needed - 1));
+      assert.equal(vote.press(players[needed - 1], players), true, `${count} players`);
+    }
+    assert.equal(vote.open, false);
+  }
 });
 
 test('a vote lapses after its time and someone outside the game cannot vote', () => {
@@ -24,7 +29,7 @@ test('a vote lapses after its time and someone outside the game cannot vote', ()
   assert.equal(vote.open, false);
 });
 
-test('the last player holding out leaving passes the vote; the only yes leaving drops it', () => {
+test('a player leaving can tip the vote into a majority; the only yes leaving drops it', () => {
   const vote = createVote();
   vote.press('a', ['a', 'b']);
   assert.equal(vote.update(0.1, ['a']), true);

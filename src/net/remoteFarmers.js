@@ -73,7 +73,7 @@ export function createRemoteFarmers({ wagon, isHost, makeCharacter, actors, chop
       f.char.root.position.set(at.x, lerp(a.y, b.y, k), at.z);
       f.char.root.rotation.y = at.yaw;
       // Hand points only exist for the wagon handles: any other two-handed pose falls back to none.
-      const pose = b.grip ? b.anim.pose : b.anim.pose === 'drink' ? 'drink' : null;
+      const pose = b.grip ? b.anim.pose : ['drink', 'crank'].includes(b.anim.pose) ? b.anim.pose : null;
       f.char.update(dt, { ...b.anim, pose, hands: b.grip ? wagon.handPoints(b.grip.kind, b.grip.slot) : null, chop: chopOf?.(id) ?? null });
       f.collider.x = at.x;
       f.collider.z = at.z;

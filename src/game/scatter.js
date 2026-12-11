@@ -47,3 +47,24 @@ export function scatter({ route, count, near = [8, 25], seed, isFree, fallbackNe
   if (fallbackNear && spots.length < count) fill(fallbackNear, near[1]);
   return spots;
 }
+
+// Caches off the beaten track: centres `far[0]`..`far[1]` metres from the route and CACHE_GAP apart,
+// `size` items lying within CACHE_RADIUS of each. Returns the items' spots, cache by cache; fewer than
+// asked where the ground runs out (a narrow valley), for the caller to place nearer.
+const CACHE_GAP = 20, CACHE_RADIUS = 2.5;
+export function caches({ route, count, size = 3, far = [30, 70], seed, isFree }) {
+  const centres = scatter({ route, count: Math.ceil(count / size), near: far, seed, isFree })
+    .filter((c, i, all) => all.slice(0, i).every((o) => Math.hypot(o.x - c.x, o.z - c.z) >= CACHE_GAP));
+  const rng = rngFrom(seed ^ 0x5eed);
+  const spots = [];
+  for (const c of centres) {
+    const items = [];
+    for (let tries = 0; tries < 40 && items.length < size && spots.length + items.length < count; tries++) {
+      const a = rng() * Math.PI * 2, r = 0.8 + rng() * (CACHE_RADIUS - 0.8);
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      if (isFree(x, z) && items.every((s) => Math.hypot(s.x - x, s.z - z) > 1.1)) items.push({ x, z });
+    }
+    spots.push(...items);
+  }
+  return spots;
+}

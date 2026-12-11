@@ -1,11 +1,15 @@
 export const VOTE_TIME = 15;
 
-// A level restart everyone in the game agrees to. The first R opens the vote, each R adds a yes; it
-// passes once every player said yes and lapses after VOTE_TIME. The host owns it; guests apply its snapshot.
+// More than half: a tie does not pass, so two players both have to agree.
+export const votesNeeded = (players) => Math.floor(players / 2) + 1;
+
+// A level restart most of the team agrees to. The first R opens the vote, each R adds a yes; it passes
+// once more than half the players said yes and lapses after VOTE_TIME. The host owns it; guests apply
+// its snapshot. Unanimity was dropped: in a big team one distracted player blocked every restart.
 export function createVote({ time = VOTE_TIME } = {}) {
   let yes = [], left = 0;
   const clear = () => { yes = []; left = 0; };
-  const passed = (players) => yes.length > 0 && players.every((id) => yes.includes(id));
+  const passed = (players) => yes.filter((id) => players.includes(id)).length >= votesNeeded(players.length);
 
   // true when this yes completes the vote (which is then over).
   function press(id, players) {
@@ -17,7 +21,7 @@ export function createVote({ time = VOTE_TIME } = {}) {
     return true;
   }
 
-  // A player who left no longer counts, and may have been the last one holding out.
+  // A player who left no longer counts, and may have been the one the vote was waiting for.
   function update(dt, players) {
     if (!yes.length) return false;
     yes = yes.filter((id) => players.includes(id));

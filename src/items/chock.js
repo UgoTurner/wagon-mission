@@ -24,7 +24,7 @@ function createWedge() {
 
 // The wheel chock: pick it up with E, wedge it behind a wagon wheel with E so the wagon cannot roll
 // back, and take it back with E. The wagon can still be pushed forward off it.
-export function createChock(scene, start, wagon, actors) {
+export function createChock(scene, start, wagon) {
   const wedge = createWedge();
   scene.add(wedge);
   let state = 'ground';
@@ -78,21 +78,14 @@ export function createChock(scene, start, wagon, actors) {
     return true;
   }
 
-  // G: put it down in front of the farmer, for a teammate to pick up.
-  function drop(actor, p) {
-    if (state !== 'carried' || holder !== actor) return false;
-    dropAt(p, actors.get(actor)?.getFacing() ?? 0);
-    return true;
-  }
-
   // The holder left: put it down where they stood.
   function releaseActor(id, p) {
     if (state === 'carried' && holder === id) dropAt(p, spot.yaw);
   }
 
   function hint(actor, p) {
-    if (state === 'carried') return holder === actor && nearestWheel(p) >= 0 ? 'E : caler la roue' : '';
-    if (flat(p, spot) < PICK_REACH) return state === 'wedged' ? 'E : reprendre la cale' : 'E : ramasser la cale';
+    if (state === 'carried') return holder === actor && nearestWheel(p) >= 0 ? 'E: chock the wheel' : '';
+    if (flat(p, spot) < PICK_REACH) return state === 'wedged' ? 'E: take the chock back' : 'E: pick up the chock';
     return '';
   }
 
@@ -119,8 +112,9 @@ export function createChock(scene, start, wagon, actors) {
   }
 
   return {
-    interact, drop, hint, update, releaseActor, snapshot, applySnapshot,
+    interact, hint, update, releaseActor, snapshot, applySnapshot,
     carried: (actor) => state === 'carried' && holder === actor,
+    give: (actor) => { if (state !== 'carried') { unwedge(); state = 'carried'; holder = actor; } },
     get wedged() { return state === 'wedged'; },
   };
 }

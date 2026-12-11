@@ -63,13 +63,13 @@ export function bridgeLayout() {
     const dx = x - x0, dz = z - z0;
     return { s: dx * A.x + dz * A.z, l: dx * N.x + dz * N.z };
   };
-  // Spots for the felling trees and the axe stump, on the south bank where the wagon arrives.
+  // Spots for the felling trees and the axe stumps, on the south bank where the wagon arrives.
   return {
     toWorld, toLocal, JETTY_END,
     // Yaw (forward = (sin, cos)) pointing north across the bridge.
     northYaw: Math.atan2(-A.x, -A.z),
     trees: [toWorld(22, 10), toWorld(30, 5.5)],
-    stump: toWorld(16, 4.5),
+    stumps: [toWorld(16, 4.5), toWorld(19.5, 8)],
     // Near the bridge: keep rocks, bushes and flowers off it.
     blocks: (x, z) => {
       const { s, l } = toLocal(x, z);
@@ -97,8 +97,9 @@ function createAxe() {
 
 // Level 3: the bridge over the broad reach of the river. Only one plank still spans the gap between
 // the two jetties; the second lane needs two new planks, sawn from one of the slim trees nearby,
-// felled with the axe left in a stump. Planks are carried in both hands (the axe is put
-// down for that) and laid with E. The deck is walkable; the wagon falls in if a wheel goes off it.
+// felled with one of the two axes left in stumps (two farmers fell a tree twice as fast). Planks are
+// carried in both hands (the axe is put down for that) and laid with E. The deck is walkable; the wagon
+// falls in if a wheel goes off it.
 export function createBridge({ scene, character, uniforms, colliders, fire, actors }) {
   const L = bridgeLayout();
   const group = new THREE.Group();
@@ -179,7 +180,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     return holder;
   }
 
-  // Axe: stuck in a stump to start with.
+  // Axes: each stuck in its stump to start with.
   const barkMat = new THREE.MeshStandardMaterial({ color: '#5e4630', roughness: 0.95 });
   const cutMat = new THREE.MeshStandardMaterial({ color: '#d9bf8f', roughness: 0.9 });
   const makeStump = (x, z, r, h) => {
@@ -195,11 +196,14 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     scene.add(g);
     return g;
   };
-  const axeStump = makeStump(L.stump.x, L.stump.z, 0.34, 0.5);
-  colliders.push({ x: L.stump.x, z: L.stump.z, r: 0.38 });
-  const axeGround = createAxe();
-  scene.add(axeGround);
-  const axe = { state: 'stump', holder: null, x: 0, z: 0, yaw: 0 };
+  const axes = L.stumps.map((spot) => {
+    const stump = makeStump(spot.x, spot.z, 0.34, 0.5);
+    colliders.push({ x: spot.x, z: spot.z, r: 0.38 });
+    const mesh = createAxe();
+    scene.add(mesh);
+    return { spot, stump, mesh, state: 'stump', holder: null, x: 0, z: 0, yaw: 0 };
+  });
+  const axeOf = (id) => axes.find((a) => a.state === 'hand' && a.holder === id);
 
   // Held axe and carried plank meshes, one pair per actor, made when first needed and re-parented
   // when the actor's character changes.
@@ -224,7 +228,8 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   }
   function syncHeld() {
     for (const rig of rigs.values()) rig.axe.visible = rig.plank.visible = false;
-    if (axe.state === 'hand') {
+    for (const axe of axes) {
+      if (axe.state !== 'hand') continue;
       const rig = rigOf(axe.holder);
       if (rig) rig.axe.visible = true;
     }
@@ -272,7 +277,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   const handsTaken = (actor) => fire?.holding(actor);
   // 'axe', the carried plank, or null.
   function heldOf(id) {
-    if (axe.state === 'hand' && axe.holder === id) return 'axe';
+    if (axeOf(id)) return 'axe';
     for (const pl of planks) if (pl.state === 'carried' && pl.holder === id) return pl;
     return null;
   }
@@ -294,12 +299,17 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     }
     return best;
   }
-  const axeDistance = (p) => (axe.state === 'hand' ? Infinity : flat(p, axe.state === 'stump' ? L.stump : axe));
-  // The axe only when it is closer than any plank lying there.
-  const nearAxe = (p) => {
+  // The closest axe not in a hand, only when it is closer than any plank lying there.
+  function nearAxe(p) {
     const pl = nearPlank(p);
-    return axeDistance(p) < Math.min(REACH, pl ? plankDistance(p, pl) : Infinity);
-  };
+    let best, bestD = Math.min(REACH, pl ? plankDistance(p, pl) : Infinity);
+    for (const axe of axes) {
+      if (axe.state === 'hand') continue;
+      const d = flat(p, axe.state === 'stump' ? axe.spot : axe);
+      if (d < bestD) { best = axe; bestD = d; }
+    }
+    return best;
+  }
   const nearTree = (p) => trees.find((t) => t.state === 'standing' && flat(p, t) < t.trunkR + 1.7);
   // A free slot whose lane is within reach (measured to the slot's span along the lane).
   function nearSlot(p) {
@@ -325,18 +335,19 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
       const tree = nearTree(p);
       if (tree) { swings.set(actor, { t: 0, tree, hit: false }); return true; }
       const pl = nearPlank(p);
-      if (pl) { putAxeDown(p); takePlank(actor, pl); return true; }
+      if (pl) { putAxeDown(actor, p); takePlank(actor, pl); return true; }
       return false;
     }
     if (handsTaken(actor)) return false;
-    if (nearAxe(p)) { Object.assign(axe, { state: 'hand', holder: actor }); return true; }
+    const axe = nearAxe(p);
+    if (axe) { Object.assign(axe, { state: 'hand', holder: actor }); return true; }
     const pl = nearPlank(p);
     if (pl) { takePlank(actor, pl); return true; }
     return false;
   }
 
-  function putAxeDown(p) {
-    Object.assign(axe, { state: 'ground', holder: null, x: p.x + (Math.random() - 0.5) * 0.4, z: p.z + (Math.random() - 0.5) * 0.4, yaw: Math.random() * 6.28 });
+  function putAxeDown(actor, p) {
+    Object.assign(axeOf(actor), { state: 'ground', holder: null, x: p.x + (Math.random() - 0.5) * 0.4, z: p.z + (Math.random() - 0.5) * 0.4, yaw: Math.random() * 6.28 });
   }
   function takePlank(actor, pl) {
     pl.state = 'carried';
@@ -350,39 +361,28 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     Object.assign(pl, { x: c.x, z: c.z, yaw: bridgeRot });
   }
 
-  // G: put down whatever is in the hands (on dry ground or the deck only).
-  function drop(actor, p, facing) {
-    const held = heldOf(actor);
-    if (!held || swings.has(actor)) return false;
-    const x = p.x + Math.sin(facing) * 0.9, z = p.z + Math.cos(facing) * 0.9;
-    if (surfaceHeight(x, z, p.y + 0.3) < WATER_LEVEL + 0.05) return false;
-    if (held === 'axe') putAxeDown({ x, z });
-    else Object.assign(held, { state: 'ground', holder: null, x, z, yaw: facing });
-    return true;
-  }
-
   // The holder left: whatever they carried lands where they stood.
   function releaseActor(id, p) {
     swings.delete(id);
     const held = heldOf(id);
-    if (held === 'axe') putAxeDown(p);
+    if (held === 'axe') putAxeDown(id, p);
     else if (held) Object.assign(held, { state: 'ground', holder: null, x: p.x, z: p.z, yaw: 0 });
   }
 
   function hint(actor, p) {
     if (swings.has(actor)) return '';
     const held = heldOf(actor);
-    if (held && held !== 'axe') return nearSlot(p) ? 'E : poser la planche sur le pont' : '';
+    if (held && held !== 'axe') return nearSlot(p) ? 'E: lay the plank on the bridge' : '';
     if (held === 'axe') {
       const tree = nearTree(p);
-      if (tree) return `E : couper (encore ${HITS - tree.hits} coup${HITS - tree.hits > 1 ? 's' : ''})`;
-      if (nearPlank(p)) return 'E : poser la hache et prendre la planche';
+      if (tree) return `E: chop (${HITS - tree.hits} more hit${HITS - tree.hits > 1 ? 's' : ''})`;
+      if (nearPlank(p)) return 'E: drop the axe and take the plank';
       return '';
     }
-    if (handsTaken(actor) && (nearAxe(p) || nearPlank(p))) return 'Mains prises : pose d’abord la torche';
-    if (nearAxe(p)) return 'E : prendre la hache';
-    if (nearPlank(p)) return 'E : ramasser la planche';
-    if (trees.some((t) => t.state === 'standing' && flat(p, t) < t.trunkR + 1.7)) return 'Un arbre fin : une hache pourrait l’abattre';
+    if (handsTaken(actor) && (nearAxe(p) || nearPlank(p))) return 'Hands full: put the torch down first';
+    if (nearAxe(p)) return 'E: take the axe';
+    if (nearPlank(p)) return 'E: pick up the plank';
+    if (trees.some((t) => t.state === 'standing' && flat(p, t) < t.trunkR + 1.7)) return 'A thin tree: an axe could cut it down';
     return '';
   }
 
@@ -479,14 +479,16 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     chips.visible = chipT < 2;
 
     syncHeld();
-    axeGround.visible = axe.state !== 'hand';
-    if (axe.state === 'stump') {
-      // Head bitten into the stump top, handle sticking up at an angle.
-      axeGround.position.set(L.stump.x, axeStump.position.y + 0.5 + 0.55, L.stump.z);
-      axeGround.rotation.set(Math.PI - 0.45, 0.6, 0, 'YXZ');
-    } else if (axe.state === 'ground') {
-      axeGround.position.set(axe.x, groundHeight(axe.x, axe.z) + 0.04, axe.z);
-      axeGround.rotation.set(0, axe.yaw, Math.PI / 2, 'YXZ');
+    for (const axe of axes) {
+      axe.mesh.visible = axe.state !== 'hand';
+      if (axe.state === 'stump') {
+        // Head bitten into the stump top, handle sticking up at an angle.
+        axe.mesh.position.set(axe.spot.x, axe.stump.position.y + 0.5 + 0.55, axe.spot.z);
+        axe.mesh.rotation.set(Math.PI - 0.45, 0.6, 0, 'YXZ');
+      } else if (axe.state === 'ground') {
+        axe.mesh.position.set(axe.x, groundHeight(axe.x, axe.z) + 0.04, axe.z);
+        axe.mesh.rotation.set(0, axe.yaw, Math.PI / 2, 'YXZ');
+      }
     }
     for (const pl of planks) {
       pl.mesh.visible = pl.state === 'ground' || pl.state === 'laid';
@@ -497,10 +499,10 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
     }
   }
 
-  // Level (re)start: trees standing again, axe back in its stump, no planks, the gap open.
+  // Level (re)start: trees standing again, axes back in their stumps, no planks, the gap open.
   function reset() {
     swings.clear();
-    Object.assign(axe, { state: 'stump', holder: null });
+    for (const axe of axes) Object.assign(axe, { state: 'stump', holder: null });
     slots.forEach((s) => { s.plank = null; });
     planks.forEach((p) => { p.state = 'none'; p.holder = null; });
     for (const t of trees) standUp(t);
@@ -515,7 +517,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   }
 
   const snapshot = () => ({
-    axe: { state: axe.state, holder: axe.state === 'hand' ? axe.holder : null, x: axe.x, z: axe.z, yaw: axe.yaw },
+    axes: axes.map((axe) => ({ state: axe.state, holder: axe.state === 'hand' ? axe.holder : null, x: axe.x, z: axe.z, yaw: axe.yaw })),
     planks: planks.map((p) => ({ state: p.state, holder: p.state === 'carried' ? p.holder : null, x: p.x, z: p.z, yaw: p.yaw })),
     slots: slots.map((sl) => (sl.plank ? planks.indexOf(sl.plank) : null)),
     trees: trees.map((t) => ({ hits: t.hits, state: t.state, dir: [t.dir.x, t.dir.y] })),
@@ -547,7 +549,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   }
 
   function applySnapshot(s) {
-    Object.assign(axe, { state: s.axe.state, holder: s.axe.holder, x: s.axe.x, z: s.axe.z, yaw: s.axe.yaw });
+    axes.forEach((axe, i) => { const q = s.axes?.[i]; if (q) Object.assign(axe, { state: q.state, holder: q.holder, x: q.x, z: q.z, yaw: q.yaw }); });
     while (planks.length < s.planks.length) makePlank();
     planks.forEach((p, i) => {
       const q = s.planks[i];
@@ -583,7 +585,7 @@ export function createBridge({ scene, character, uniforms, colliders, fire, acto
   };
 
   return {
-    interact, drop, hint, update, reset, releaseActor, snapshot, applySnapshot, deckAt, inZone, layout: L,
+    interact, hint, update, reset, releaseActor, snapshot, applySnapshot, deckAt, inZone, layout: L,
     setRemote: (on) => { remote = on; },
     onDeck: (x, z) => deckAt(x, z) !== null,
     deckY: DECK_Y,

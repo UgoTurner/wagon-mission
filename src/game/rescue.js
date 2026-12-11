@@ -6,7 +6,7 @@ export const RESCUE_HEALTH = 50;
 // A fallen farmer gets back up: a teammate stays RESCUE_HOLD seconds beside them after pressing E,
 // or after RESCUE_WAIT they come back by the wagon on their own. The host runs it; guests apply its snapshot.
 // revivedBy() tells where the farmer comes back: where they lay if someone helped, else by the wagon.
-export function createRescue({ health, positionOf, nameOf = () => 'ton coéquipier', wait = RESCUE_WAIT, hold = RESCUE_HOLD, reach = RESCUE_REACH }) {
+export function createRescue({ health, positionOf, nameOf = () => 'your teammate', wait = RESCUE_WAIT, hold = RESCUE_HOLD, reach = RESCUE_REACH }) {
   // Per fallen id: seconds before the walk back, who is helping and for how long.
   let down = {};
   const helpedBy = new Map();
@@ -39,10 +39,10 @@ export function createRescue({ health, positionOf, nameOf = () => 'ton coéquipi
 
   function hint(actor, pos) {
     const id = helping(actor);
-    if (id) return `Tu relèves ${nameOf(id)}… ${Math.ceil(hold - down[id].held)} s`;
+    if (id) return `Reviving ${nameOf(id)}… ${Math.ceil(hold - down[id].held)} s`;
     if (!health.alive(actor)) return '';
     const fallen = fallenNear(pos, actor);
-    return fallen ? `E : relever ${nameOf(fallen)}` : '';
+    return fallen ? `E: revive ${nameOf(fallen)}` : '';
   }
 
   function update(dt) {

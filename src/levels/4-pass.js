@@ -16,13 +16,14 @@ function stonesRoute() {
 }
 
 // Level 4: the long stony valley north, then the climb to the col between the two great peaks. Wolves.
+// A stump just past the col's flag takes the rope round it, a pulley for the end of the climb.
 export default {
   flag: () => ({ center: { x: passX(PASS.col), z: PASS.col }, from: { x: passX(PASS.col + 10), z: PASS.col + 10 }, fade: 12 }),
   start: ({ prev }) => facing(prev, stonesStart()),
   par: { gold: 240, silver: 330, bronze: 450 },
   // The pass is narrow: its finds may sit closer than 8 m to the way.
   finds: [
-    { route: ({ start }) => [seg(start, stonesStart())], seed: 404, nails: 4, strips: 2, honey: 2, box: 1, branch: 5, fallbackNear: 3 },
+    { route: ({ start }) => [seg(start, stonesStart())], seed: 404, nails: 2, strips: 1, honey: 2, box: 1, branch: 5, fallbackNear: 3 },
     { route: stonesRoute, seed: 505, box: 1, branch: 3, fallbackNear: 3, swarm: true },
   ],
   // The longest push: one carton before the stones, one half way up them, a step off the lane.

@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInteractions, DROP_KEY } from '../../src/game/interact.js';
+import { createInteractions, PLANT_KEY } from '../../src/game/interact.js';
 
 // Every item method answers "not me" and records the call; tests override what they need.
 function fakeItems(log) {
   const no = (name) => (...args) => { log.push([name, ...args]); return false; };
   const item = (prefix, methods) => Object.fromEntries(methods.map((m) => [m, no(`${prefix}.${m}`)]));
   return {
-    bridge: { ...item('bridge', ['interact', 'drop', 'hint', 'releaseActor']), busy: () => false },
+    bridge: { ...item('bridge', ['interact', 'hint', 'releaseActor']), busy: () => false },
     fire: item('fire', ['interact', 'light', 'takeBack', 'plant', 'hint', 'lightHint', 'idleHint', 'releaseActor']),
     milk: item('milk', ['pickUp', 'drink', 'hint', 'idleHint', 'releaseActor']),
-    chock: item('chock', ['interact', 'carried', 'drop', 'hint', 'releaseActor']),
+    chock: item('chock', ['interact', 'carried', 'hint', 'releaseActor']),
     rope: { ...item('rope', ['interact', 'hint', 'releaseActor']), state: 'ground' },
     workshop: item('workshop', ['releaseActor']),
     pickups: item('pickups', ['take', 'hint']),
@@ -83,7 +83,7 @@ test('E lights a branch once nothing else answers, and never puts down or drinks
     [false, ['fire.light'], 'fire.light'],
     [true, ['fire.light'], null],
     [false, ['chock.interact', 'fire.light'], 'chock.interact'],
-    [false, ['bridge.drop', 'milk.drink', 'fire.plant'], null],
+    [false, ['milk.drink', 'fire.plant'], null],
   ];
   for (const [axe, answers, expected] of rows) {
     const log = [];
@@ -99,27 +99,18 @@ test('E lights a branch once nothing else answers, and never puts down or drinks
   }
 });
 
-test('G puts down the last thing picked up, then the one before', () => {
-  const items = fakeItems([]);
-  const has = new Set();
-  items.chock.carried = () => has.has('chock');
-  items.chock.interact = () => { has.add('chock'); return true; };
-  items.chock.drop = () => has.delete('chock');
-  items.milk.carried = () => has.has('milk');
-  items.milk.pickUp = () => !has.has('milk') && !!has.add('milk');
-  items.milk.drop = () => has.delete('milk');
+test('G plants the torch and puts nothing else down', () => {
+  const log = [];
+  const items = fakeItems(log);
+  let torch = false;
+  items.fire.plant = () => { const held = torch; torch = false; return held; };
+  items.chock.carried = () => true;
+  items.bridge.busy = () => true;
   const interactions = createInteractions(items);
-  assert.equal(interactions.use('a', at, 0, DROP_KEY), false, 'nothing carried');
-  interactions.use('a', at, 0);
-  assert.deepEqual([...has], ['milk']);
-  interactions.use('a', at, 0);
-  assert.deepEqual([...has], ['milk', 'chock']);
-  assert.equal(interactions.actions('a', at).drop, 'chock');
-  assert.equal(interactions.use('a', at, 0, DROP_KEY), true);
-  assert.deepEqual([...has], ['milk']);
-  assert.equal(interactions.actions('a', at).drop, 'milk');
-  assert.equal(interactions.use('a', at, 0, DROP_KEY), true);
-  assert.equal(interactions.actions('a', at).drop, null);
+  assert.equal(interactions.use('a', at, 0, PLANT_KEY), false, 'no torch: the chock and the axe stay in hand');
+  assert.deepEqual(log.filter(([name]) => !name.endsWith('.carried')), []);
+  torch = true;
+  assert.equal(interactions.use('a', at, 0, PLANT_KEY), true);
 });
 
 test('actions: only what a key would do here, E first, then the bag items that could also be used', () => {
@@ -128,15 +119,15 @@ test('actions: only what a key would do here, E first, then the bag items that c
     // [what answers, holds (torch, axe, plank or nothing), rope state and holder, expected lines, busy]
     [{}, null, ['ground', null], [], ''],
     [{ 'fire.lightHint': 'need matches', 'bridge.hint': 'hands full' }, null, ['ground', null], [], ''],
-    [{ 'rope.hint': 'E : pick rope', 'chock.hint': 'E : pick chock' }, null, ['ground', null], [line('E', 'pick rope')], ''],
-    [{ 'fire.lightHint': '1 : light' }, null, ['ground', null], [line('E', 'light')], ''],
-    [{ 'pickups.hint': 'E : pickup', 'milk.hint': 'E : pick milk', 'fire.lightHint': '1 : light' }, null, ['ground', null],
+    [{ 'rope.hint': 'E: pick rope', 'chock.hint': 'E: pick chock' }, null, ['ground', null], [line('E', 'pick rope')], ''],
+    [{ 'fire.lightHint': '1: light' }, null, ['ground', null], [line('E', 'light')], ''],
+    [{ 'pickups.hint': 'E: pickup', 'milk.hint': 'E: pick milk', 'fire.lightHint': '1: light' }, null, ['ground', null],
       [line('E', 'pickup'), line('1', 'light')], ''],
-    [{ 'rope.hint': 'E : tie', 'chock.carried': true, 'chock.hint': 'E : wedge' }, null, ['carried', 'a'],
+    [{ 'rope.hint': 'E: tie', 'chock.carried': true, 'chock.hint': 'E: wedge' }, null, ['carried', 'a'],
       [line('E', 'tie'), line('4', 'wedge')], ''],
-    [{ 'bridge.hint': 'E : chop', 'fire.lightHint': '1 : light', 'rope.hint': 'E : tie' }, 'axe', ['carried', 'a'], [line('E', 'chop')], ''],
-    [{ 'fire.handHint': 'E : mount', 'fire.hint': 'E : matches' }, 'torch', ['ground', null], [line('E', 'mount')], ''],
-    [{ 'rescue.hint': 'helping A', 'milk.hint': 'E : pick milk' }, null, ['ground', null], [line('E', 'pick milk')], 'helping A'],
+    [{ 'bridge.hint': 'E: chop', 'fire.lightHint': '1: light', 'rope.hint': 'E: tie' }, 'axe', ['carried', 'a'], [line('E', 'chop')], ''],
+    [{ 'fire.handHint': 'E: mount', 'fire.hint': 'E: matches' }, 'torch', ['ground', null], [line('E', 'mount')], ''],
+    [{ 'rescue.hint': 'helping A', 'milk.hint': 'E: pick milk' }, null, ['ground', null], [line('E', 'pick milk')], 'helping A'],
   ];
   for (const [answers, holds, [ropeState, ropeHolder], lines, busy] of rows) {
     const items = fakeItems([]);

@@ -27,6 +27,8 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 #overlay .goal { margin: 0 0 18px; text-align: center; font-size: 15px; opacity: 0.92; }
 #overlay .goal b { color: #ffd75e; }
 #overlay .controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+/* An odd section out takes the whole last row. */
+#overlay .controls section:last-child:nth-child(odd) { grid-column: 1 / -1; }
 #overlay section { padding: 12px 14px; border-radius: 14px; background: rgba(255, 243, 216, 0.07); }
 #overlay h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #ffd75e; }
 #overlay section > div { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
@@ -70,7 +72,7 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 #clockHud { position: fixed; right: 20px; top: 18px; z-index: 2; padding: 6px 12px; border-radius: 10px; background: rgba(20, 30, 50, 0.4); color: #fff3d8; font-size: 14px; pointer-events: none; }
 #fireHud { padding: 7px 14px; border-radius: 12px; background: rgba(60, 25, 10, 0.5); color: #ffe2b8; font-size: 14px; pointer-events: none; }
 #fireHud:empty { display: none; }
-/* The team bag as a leather satchel: one slot per item, greyed while empty. */
+/* Each farmer's own bag as a leather satchel: one slot per item, greyed while empty. */
 #bagHud { display: none; position: relative; padding: 16px 12px 10px; border-radius: 10px 10px 18px 18px; color: #fff3d8;
   background: linear-gradient(180deg, #8a5c2e, #6b4320); border: 2px solid #4a2d12; box-shadow: 0 4px 0 #3b2412, 0 8px 18px rgba(0, 0, 0, 0.3); }
 #bagHud::before { content: ''; position: absolute; left: 8px; right: 8px; top: -2px; height: 12px; border-radius: 0 0 14px 14px; background: #74491f; border: 2px solid #4a2d12; border-top: 0; }
@@ -82,13 +84,22 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 #bagHud .slot b { font-size: 15px; line-height: 1.2; }
 #bagHud .slot span { font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
 #bagHud .slot.empty { opacity: 0.4; }
-#bagMaterials { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 62px); gap: 6px; }
-#bagMaterials:empty { display: none; }
+/* The wagon's store: planks and iron, like the wagon itself; same slots as the bag. */
+#cartHud { display: none; position: relative; margin-bottom: 18px; padding: 16px 12px 8px; border-radius: 6px; color: #fff3d8;
+  background: repeating-linear-gradient(180deg, #9c3b2a 0 22px, #7e2e20 22px 24px); border: 3px solid #4a2d12; box-shadow: 0 4px 0 #3b2412, 0 8px 18px rgba(0, 0, 0, 0.3); }
+#cartHud .title { position: absolute; left: 50%; top: -11px; transform: translateX(-50%); padding: 1px 10px; border-radius: 8px; background: #4a2d12;
+  font: 400 13px 'Rye', Georgia, serif; letter-spacing: 1px; color: #ffe6ad; white-space: nowrap; }
+#cartHud .slots { display: grid; grid-template-columns: repeat(4, 62px); gap: 6px; }
+#cartHud .slot { display: flex; flex-direction: column; align-items: center; padding: 6px 2px 5px; border-radius: 6px; background: rgba(40, 16, 8, 0.45); }
+#cartHud .slot svg { width: 26px; height: 26px; }
+#cartHud .slot b { font-size: 15px; line-height: 1.2; }
+#cartHud .slot span { font-size: 10.5px; line-height: 1.15; opacity: 0.8; text-align: center; }
+#cartHud .note { margin-top: 6px; text-align: center; font-size: 11px; opacity: 0.85; }
 /* The item can be used right here. */
 #bagHud .slot.ready { opacity: 1; background: rgba(255, 214, 110, 0.32); box-shadow: 0 0 0 2px #ffd76a, 0 0 14px 2px rgba(255, 215, 106, 0.75);
   animation: slotReady 0.9s ease-in-out infinite alternate; }
 @keyframes slotReady { from { transform: scale(1); } to { transform: scale(1.07); } }
-/* What is carried can be put down (or drunk) anywhere. */
+/* The torch can be planted and the milk drunk anywhere. */
 #bagActs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 8px; font-size: 12px; }
 #bagActs:empty { display: none; }
 #bagActs div { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -96,7 +107,6 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
 #bagHud .slot[data-kind="hand"] g { display: none; }
 #bagHud .slot[data-kind="hand"][data-held=""] .none, #bagHud .slot[data-kind="hand"][data-held="torch"] .torch,
 #bagHud .slot[data-kind="hand"][data-held="axe"] .axe, #bagHud .slot[data-kind="hand"][data-held="plank"] .plank { display: inline; }
-#bagHud .group { grid-column: 1 / -1; margin-top: 2px; font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.75; text-align: center; border-top: 1px solid rgba(255, 243, 216, 0.25); padding-top: 4px; }
 /* The key that uses the slot's item. */
 #bagHud .slot kbd { position: absolute; left: 3px; top: 3px; min-width: 14px; height: 14px; border-radius: 4px; background: #fff3d8; color: #3a2a10;
   font: 700 10px/14px system-ui, sans-serif; text-align: center; box-shadow: 0 1px 0 #b9a77e; }
@@ -166,17 +176,20 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
   #lobby .panel { width: 100%; max-height: 50vh; overflow-y: auto; }
 }
 /* Shown from the first paint until the scene is built, compiled and has drawn a few frames. */
-/* Sign and progress low on the screen, clear of the mill in the middle of the picture. */
-#loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 18px; padding-bottom: 12vh; box-sizing: border-box;
+/* The sign hangs in the sky at the top, the loader sits at the bottom: the mill and the river stay in view. */
+#loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 0 20px 7vh; box-sizing: border-box; overflow: hidden;
   background: linear-gradient(#9cc8ef, #cfe6c0 60%, #7fae4f);
-  color: #3a2a10; font-family: system-ui, sans-serif; transition: opacity 0.6s ease; }
-#loading.done { opacity: 0; pointer-events: none; }
+  color: #fff3d8; font-family: system-ui, sans-serif; text-align: center; transition: opacity 0.9s ease, transform 0.9s ease-in; }
+/* Leaving: the camera dives into the meadow. */
+#loading.done { opacity: 0; transform: scale(1.14); pointer-events: none; }
 #loading > :not(.backdrop) { position: relative; }
 /* Animated aerial shot of the mill and the river (captured from the game). Only transforms and opacity
    are animated: the browser runs those off the main thread, which is busy building the scene. */
 #loading .backdrop { position: absolute; inset: 0; overflow: hidden; }
-/* Softened so the sign stands out. */
-#loading .backdrop::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(255, 248, 230, 0.35), rgba(40, 28, 12, 0.35)); }
+/* Darkened at the top and bottom, where the texts are; the middle keeps the picture's light. */
+#loading .backdrop::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(rgba(24, 16, 6, 0.3), rgba(24, 16, 6, 0) 30%, rgba(24, 16, 6, 0) 60%, rgba(24, 16, 6, 0.7)),
+    radial-gradient(ellipse at center, rgba(255, 236, 190, 0.12) 40%, rgba(30, 18, 6, 0.26)); }
 /* The picture's own 16:9 box covering the screen, so the sparkles can be placed on the river in %. */
 #loading .scene { position: absolute; left: 50%; top: 50%; width: max(100vw, 177.78vh); height: max(100vh, 56.25vw); overflow: hidden;
   /* A 32px copy of the picture, inlined, paints with the first frame while the full one downloads. */
@@ -197,12 +210,55 @@ canvas { display: block; filter: saturate(1.08) contrast(1.03) sepia(0.06); }
   opacity: 0; animation: rise var(--d) linear var(--t) infinite; will-change: transform; }
 @keyframes rise { 10% { opacity: 0.9; } 70% { opacity: 0.7; } to { opacity: 0; transform: translate(6vw, -85vh); } }
 @media (prefers-reduced-motion: reduce) { #loading .backdrop * { animation: none !important; } }
-#loading h1 { font-size: clamp(28px, 9vw, 52px); margin-bottom: 14px; }
-#loading p { margin: 0; padding: 4px 14px; border-radius: 10px; background: rgba(255, 248, 230, 0.75); font-size: 15px; font-weight: 600; }
-#loading .wheel { width: 46px; height: 46px; border-radius: 50%; border: 6px solid #7a5a3c; box-sizing: border-box; position: relative; animation: roll 1.1s linear infinite; }
-#loading .wheel::before, #loading .wheel::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #7a5a3c; }
-#loading .wheel::after { transform: rotate(90deg); }
+/* Late afternoon sun raking in from the top left corner. */
+#loading .rays { position: absolute; left: -30%; top: -60%; width: 120%; aspect-ratio: 1; border-radius: 50%; opacity: 0.5; mix-blend-mode: soft-light; transform-origin: 30% 30%; will-change: transform;
+  background: repeating-conic-gradient(from 100deg at 30% 30%, rgba(255, 236, 170, 0) 0 5deg, rgba(255, 236, 170, 0.75) 8deg, rgba(255, 236, 170, 0) 12deg 17deg);
+  -webkit-mask-image: radial-gradient(circle at 30% 30%, #000 8%, transparent 62%); mask-image: radial-gradient(circle at 30% 30%, #000 8%, transparent 62%);
+  animation: rays 26s ease-in-out infinite alternate; }
+@keyframes rays { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+/* The sign drops in on its two ropes, then sways. */
+#loading .hanger { position: relative; display: inline-block; margin-top: 9vh; transform-origin: 50% -40vh; animation: signDrop 1s cubic-bezier(0.3, 1.4, 0.5, 1) backwards, sway 6s ease-in-out 1s infinite alternate; }
+#loading .hanger::before, #loading .hanger::after { content: ''; position: absolute; bottom: calc(100% - 4px); width: 6px; height: 60vh; border-radius: 3px;
+  background: repeating-linear-gradient(160deg, #d9bd86 0 3px, #9c7a45 3px 6px); box-shadow: 0 0 3px rgba(0, 0, 0, 0.45); }
+#loading .hanger::before { left: 14%; }
+#loading .hanger::after { right: 14%; }
+@keyframes signDrop { from { transform: translateY(-70vh); } }
+@keyframes sway { from { transform: rotate(-1.1deg); } to { transform: rotate(1.1deg); } }
+#loading h1 { font-size: clamp(30px, 8.5vw, 78px); padding: 0.3em 1em 0.24em; transform: none; border-width: 4px; }
+#loading p { margin: 0; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } }
+#loading footer { width: min(440px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; animation: fadeUp 0.8s ease 0.4s backwards; }
+/* The wheel turns on the spot while the bumpy trail scrolls under it and lifts it: it reads as rolling over hills.
+   There is no real progress to show while the scene is built. */
+#loading .track { position: relative; width: 100%; height: 66px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+/* One bump is 220px long: the trail slides by exactly one bump per loop, with a bump start under the wheel. */
+#loading .ground { position: absolute; left: calc(50% - 440px); bottom: 0; width: 1100px; height: 28px; will-change: transform; animation: trail 2.2s linear infinite; }
+@keyframes trail { to { transform: translateX(-220px); } }
+/* Up and down with the trail under the hub: half a bump each way, starting level and going down. */
+#loading .bob { position: absolute; left: calc(50% - 23px); bottom: 15px; will-change: transform; animation: bob 1.1s cubic-bezier(0.37, 0, 0.63, 1) -0.55s infinite alternate; }
+@keyframes bob { from { transform: translateY(-9px); } to { transform: translateY(9px); } }
+/* One turn per circumference of trail (46px wheel). */
+#loading .wheel { display: block; width: 46px; height: 46px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); will-change: transform; animation: roll 1.445s linear infinite; }
 @keyframes roll { to { transform: rotate(360deg); } }
+#loading .status { font: 400 17px 'Rye', Georgia, serif; letter-spacing: 1.5px; color: #ffe6ad; text-shadow: 0 2px 0 #3b2412, 0 0 8px rgba(20, 12, 4, 0.9); }
+#loading .status::after { content: '…'; animation: blink 1.4s steps(2, jump-none) infinite; }
+@keyframes blink { to { opacity: 0.2; } }
+/* One tip at a time, each in the same cell. */
+#loading .tips { display: grid; width: 100%; }
+#loading .tips p { grid-area: 1 / 1; align-self: center; padding: 8px 14px; border-radius: 10px; background: rgba(34, 22, 8, 0.62); border: 1px solid rgba(255, 230, 173, 0.28);
+  font-size: 14px; line-height: 1.35; opacity: 0; animation: tip 30s linear infinite; }
+#loading .tips p:nth-child(2) { animation-delay: 5s; }
+#loading .tips p:nth-child(3) { animation-delay: 10s; }
+#loading .tips p:nth-child(4) { animation-delay: 15s; }
+#loading .tips p:nth-child(5) { animation-delay: 20s; }
+#loading .tips p:nth-child(6) { animation-delay: 25s; }
+#loading .tips b { margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: #ffe6ad; color: #3b2412; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+@keyframes tip { 0% { opacity: 0; transform: translateY(8px); } 2%, 15% { opacity: 1; transform: none; } 16.6%, 100% { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) {
+  #loading .hanger, #loading .ground, #loading .bob, #loading .wheel, #loading .tips p { animation: none; }
+  #loading .tips p:first-child { opacity: 1; }
+}
 body.in-lobby > div:not(#lobby):not(#grade):not(#loading) { display: none !important; }
 #fps { z-index: 2; position: fixed; top: 8px; left: 8px; color: #fff; font: 12px monospace; text-shadow: 0 0 3px #000; }
 #lobbyOnline .row { display: flex; gap: 6px; }
@@ -219,19 +275,54 @@ body.in-lobby > div:not(#lobby):not(#grade):not(#loading) { display: none !impor
 #lobbyPlay:disabled { opacity: 0.5; cursor: default; }
 
 /* The wagon workshop, low on the screen so the wagon shows above it; leather like the bag. */
-#workshopHud { display: none; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 4; width: 420px; padding: 18px 16px 10px;
-  border-radius: 12px; color: #fff3d8; font: 14px system-ui, sans-serif; background: linear-gradient(180deg, #8a5c2e, #6b4320); border: 2px solid #4a2d12;
-  box-shadow: 0 4px 0 #3b2412, 0 8px 18px rgba(0, 0, 0, 0.35); }
-#workshopHud .title { font-weight: 700; font-size: 16px; text-align: center; margin-bottom: 8px; }
-#workshopHud .offer { padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(40, 22, 8, 0.45); }
-#workshopHud .cost { margin-top: 3px; font-size: 13px; }
-#workshopHud .cost .short { color: #ffb0a0; }
-#workshopHud .act { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-#workshopHud .act:empty { display: none; }
-#workshopHud .act em { opacity: 0.8; }
-#workshopHud button { padding: 4px 14px; border: 0; border-radius: 7px; background: #ffc978; color: #2a1c08; font: 700 13px system-ui, sans-serif; cursor: pointer; }
-#workshopHud .bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.35); overflow: hidden; }
-#workshopHud .bar div { height: 100%; background: #ffd76a; }
-#workshopHud .note { margin-top: 4px; font-size: 12px; opacity: 0.85; }
-#workshopHud .footer { margin-top: 4px; font-size: 13px; text-align: center; }
-#workshopHud .keys { margin-top: 6px; font-size: 11px; opacity: 0.7; text-align: center; }
+#workshopHud { display: none; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100vw - 24px)); box-sizing: border-box;
+  padding: 12px 14px 12px; border-radius: 14px; color: #fff3d8; font: 14px/1.35 system-ui, sans-serif; user-select: none;
+  background: linear-gradient(180deg, rgba(122, 80, 40, 0.97), rgba(84, 52, 24, 0.97)); border: 1px solid #c79a5a; outline: 2px solid #3b2412;
+  box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.25), 0 5px 0 #3b2412, 0 16px 40px rgba(0, 0, 0, 0.5); animation: workshop-in 0.22s ease-out; }
+@keyframes workshop-in { from { opacity: 0; transform: translate(-50%, 14px); } }
+#workshopHud .top { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; padding-bottom: 8px; border-bottom: 1px dashed rgba(255, 230, 180, 0.3); }
+#workshopHud .title { font-weight: 800; font-size: 17px; letter-spacing: 0.02em; }
+#workshopHud kbd { display: inline-block; min-width: 9px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.3); border-bottom: 2px solid rgba(0, 0, 0, 0.35); font: 700 11px/17px system-ui, sans-serif; text-align: center; }
+#workshopHud button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border: 0; border-radius: 9px; background: linear-gradient(180deg, #ffd98a, #f2b24e); color: #2a1c08;
+  font: 800 14px system-ui, sans-serif; cursor: pointer; box-shadow: 0 3px 0 #9a6420; transition: transform 0.06s, box-shadow 0.06s, filter 0.12s; }
+#workshopHud button small { font-weight: 600; font-size: 11px; opacity: 0.7; }
+#workshopHud button:hover:not(:disabled) { filter: brightness(1.08); }
+#workshopHud button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #9a6420; }
+#workshopHud button:disabled { background: rgba(0, 0, 0, 0.25); color: rgba(255, 243, 216, 0.45); box-shadow: none; cursor: default; }
+#workshopHud button.ghost, #workshopHud button.close { background: rgba(0, 0, 0, 0.22); color: #fff3d8; box-shadow: none; border: 1px solid rgba(255, 230, 180, 0.3); }
+#workshopHud button.close { padding: 4px 9px 4px 5px; font-size: 12px; font-weight: 600; }
+#workshopHud .offer { position: relative; display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; margin-bottom: 8px; border-radius: 11px;
+  background: rgba(34, 18, 6, 0.5); border: 1px solid rgba(255, 230, 180, 0.12); overflow: hidden; transition: border-color 0.15s, background 0.15s; }
+#workshopHud .offer.ready { border-color: rgba(255, 215, 94, 0.55); }
+#workshopHud .offer.ready:hover { background: rgba(34, 18, 6, 0.62); }
+#workshopHud .offer.crafting { border-color: #ffd75e; padding-bottom: 16px; }
+#workshopHud .icon { width: 52px; height: 52px; border-radius: 10px; background: radial-gradient(circle at 50% 35%, #f5e3bd, #cfa96c); box-shadow: inset 0 0 0 1px rgba(60, 36, 14, 0.5); display: grid; place-items: center; }
+#workshopHud .icon svg { width: 38px; height: 38px; }
+#workshopHud .offer:not(.ready):not(.crafting) .icon { filter: saturate(0.5) brightness(0.8); }
+#workshopHud .head { display: flex; align-items: center; gap: 8px; }
+#workshopHud .head b { font-size: 15px; }
+#workshopHud .pips { display: inline-flex; gap: 3px; }
+#workshopHud .pips i { width: 9px; height: 9px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); box-shadow: inset 0 0 0 1px rgba(255, 230, 180, 0.3); }
+#workshopHud .pips i.on { background: #ffd75e; box-shadow: none; }
+#workshopHud .pips i.busy { background: #ffd75e; opacity: 0.45; animation: workshop-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes workshop-pulse { to { opacity: 0.9; } }
+#workshopHud .level { font-size: 12px; opacity: 0.7; }
+#workshopHud .effect { margin-top: 1px; font-size: 12.5px; opacity: 0.85; }
+#workshopHud .cost, #workshopHud .stock { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+#workshopHud .cost { margin-top: 6px; }
+#workshopHud .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 999px; background: rgba(0, 0, 0, 0.28); border: 1px solid transparent; font-size: 12px; white-space: nowrap; }
+#workshopHud .chip svg { width: 18px; height: 18px; border-radius: 50%; background: rgba(255, 240, 210, 0.8); }
+#workshopHud .chip.ok { border-color: rgba(150, 220, 130, 0.6); }
+#workshopHud .chip.ok b { color: #b9f0a4; }
+#workshopHud .chip.short { border-color: rgba(255, 150, 130, 0.6); }
+#workshopHud .chip.short b { color: #ffb0a0; }
+#workshopHud .note { margin-top: 5px; font-size: 12px; opacity: 0.9; }
+#workshopHud .note.warn { color: #ffb0a0; }
+#workshopHud .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0, 0, 0, 0.4); }
+#workshopHud .bar div { width: 0; height: 100%; background: linear-gradient(90deg, #f2b24e, #ffe58f); box-shadow: 0 0 8px #ffd75e; }
+#workshopHud .all-done { display: flex; align-items: center; gap: 10px; padding: 14px 12px; margin-bottom: 8px; border-radius: 11px; background: rgba(34, 18, 6, 0.5); }
+#workshopHud .all-done b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #9ad27f; color: #1d3312; }
+#workshopHud .stock { padding: 2px 2px 0; font-size: 12px; }
+#workshopHud .stock .label { margin-right: 4px; font-weight: 700; opacity: 0.75; text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.06em; }
+#workshopHud .stock .empty { opacity: 0.65; }
+@media (prefers-reduced-motion: reduce) { #workshopHud, #workshopHud .pips i.busy { animation: none; } }

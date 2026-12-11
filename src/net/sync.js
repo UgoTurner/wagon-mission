@@ -170,15 +170,15 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
   // be it this player or a guest (from that guest's pose).
   function pullRope() {
     const rope = items.rope;
-    if (!rope || session.role === 'guest' || rope.state !== 'pulley') return;
-    const id = rope.holder;
-    if (id === actors.self) {
-      const h = player.haul;
-      if (h) rope.pullFrom(player.position, h, h.sprint, h.power);
-      return;
-    }
-    const p = remote.hauling(id, now());
-    if (p) rope.pullFrom(p, p.haul, p.haul.sprint, p.haul.power);
+    if (!rope || session.role === 'guest' || !rope.taut) return;
+    // Where a farmer on the rope stands and how they haul, or null while they do not.
+    const haulOf = (id) => {
+      if (id === actors.self) return player.haul && { pos: player.position, haul: player.haul };
+      const p = remote.hauling(id, now());
+      return p && { pos: p, haul: p.haul };
+    };
+    const lead = haulOf(rope.holder);
+    if (lead) rope.pullFrom(lead.pos, lead.haul, lead.haul.sprint, lead.haul.power, rope.helpers.map(haulOf).filter(Boolean).map((h) => h.haul));
   }
 
   return {
@@ -192,11 +192,11 @@ export function createSync({ session, wagon, levels, dayNight, player, bot, remo
     respawn: () => spawnByWagon(session.role === 'guest' && lastWagon ? lastWagon : wagon.snapshot()),
     get botActive() { return botActive; },
     get status() {
-      if (hostLost) return 'L’hôte a quitté la partie · retour au salon…';
+      if (hostLost) return 'The host left the game · back to the lobby…';
       const n = `${session.players.length}/${MAX_PLAYERS}`;
-      if (session.role === 'host') return `Tu héberges · code ${session.code} · ${n}`;
+      if (session.role === 'host') return `Hosting · code ${session.code} · ${n}`;
       if (session.role !== 'guest') return '';
-      return wagonBuffer.stale(now()) ? `Hôte en pause… · ${session.code}` : `En partie ${session.code} · ${n}`;
+      return wagonBuffer.stale(now()) ? `Host paused… · ${session.code}` : `In game ${session.code} · ${n}`;
     },
   };
 }

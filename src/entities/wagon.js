@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createCart } from '../world/farm.js';
+import { createHeadlight } from './headlight.js';
 import { lerpAngle } from '../net/interp.js';
 import { UPGRADES } from '../game/catalog.js';
 import { groundHeight, surfaceHeight, inPlay, roughness, WATER_LEVEL } from '../world/geography.js';
@@ -8,13 +9,17 @@ import { groundHeight, surfaceHeight, inPlay, roughness, WATER_LEVEL } from '../
 // help uphill; let go on a slope and it rolls back down.
 // The load grows with the team so every farmer has roughly the same work to do:
 // 120 kg alone, 210 kg for two, +90 kg per extra farmer.
-// It stops growing once every place on the handles is taken: farmers past that only help with the
-// rope, the milk and the bridge, so they cannot make up for more weight.
+// Once every place on the handles is taken it grows half as fast: farmers past that can only haul on
+// the rope, which then has to be used on the slopes (435 kg for five, 660 kg for ten).
 const BASE_MASS = 120;
 const MASS_PER_EXTRA_FARMER = 90;
+const MASS_PER_FARMER_OFF_HANDLES = 45;
 // Two side by side at the tailgate, two on the drawbar's crossbar.
 const SLOTS_PER_HANDLE = 2;
-export const wagonMass = (farmers) => BASE_MASS + MASS_PER_EXTRA_FARMER * Math.max(0, Math.min(farmers, 2 * SLOTS_PER_HANDLE) - 1);
+export const wagonMass = (farmers) => {
+  const onHandles = Math.max(1, Math.min(farmers, 2 * SLOTS_PER_HANDLE));
+  return BASE_MASS + MASS_PER_EXTRA_FARMER * (onHandles - 1) + MASS_PER_FARMER_OFF_HANDLES * Math.max(0, farmers - onHandles);
+};
 const GRAVITY = 9.8;
 const ROLLING = 0.025;
 const STATIC = 0.032;
@@ -55,6 +60,8 @@ export function createWagon(scene, start, obstacles) {
   const w = createCart();
   const root = new THREE.Group();
   root.add(w.cart);
+  const headlight = createHeadlight();
+  w.cart.add(headlight.root);
   scene.add(root);
 
   const wheelbase = w.frontAxleZ - w.rearAxleZ;
@@ -77,6 +84,9 @@ export function createWagon(scene, start, obstacles) {
   // the deck is under that point. Over the water there, a wheel with nothing under it tips the wagon in.
   let bridge = null;
   let fall = null;
+  // Put down by a teleport, the wagon stays where it is until a farmer or the rope takes it: after a
+  // fall it lands on the sloping bank, where it would roll straight back onto the bridge.
+  let parked = false;
   const overWater = (q) => groundHeight(q.x, q.y) < WATER_LEVEL - 0.15;
 
   // Three circles along the bed stand in for the wagon in collisions.
@@ -136,6 +146,7 @@ export function createWagon(scene, start, obstacles) {
     w.frontAxle.rotation.y = state.steer;
     const tyres = tyredWheels(state.upgrades.tyre);
     wheelMesh.forEach((wh, i) => { wh.band.visible = tyres[i]; });
+    headlight.set(state.upgrades.headlight > 0);
     w.drawbar.rotation.x = barPitch;
     root.updateMatrixWorld(true);
     return { front, rear };
@@ -205,7 +216,8 @@ export function createWagon(scene, start, obstacles) {
       // Rolling resistance can stop the wagon but not push it backwards.
       if (dir !== 0 && Math.sign(state.v) === -dir && Math.abs(force) < ROLLING * drag * normal) state.v = 0;
     }
-    state.v = THREE.MathUtils.clamp(state.v, -4, 4);
+    if (grips.length || rope.force) parked = false;
+    state.v = parked ? 0 : THREE.MathUtils.clamp(state.v, -4, 4);
 
     // Front axle turns towards the steering input and settles straight when nobody steers.
     const steerTarget = steerInput * MAX_STEER;
@@ -317,6 +329,7 @@ export function createWagon(scene, start, obstacles) {
     barPitch = w.barRest;
     barVel = 0;
     fall = null;
+    parked = true;
     // A rope wound round a tree back where the wagon was must let go (see rope.beginFrame).
     rope.limit = null;
     rope.moved = true;
@@ -364,5 +377,5 @@ export function createWagon(scene, start, obstacles) {
   // two lanes of planks (over the water): they keep their footing on the wagon they hold.
   const standOn = (x, z) => (bridge?.inZone(x, z) ? bridge.deckY : null);
 
-  return { root, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, knock, velocity, state, upgrade: (id) => { if (Object.hasOwn(UPGRADES, id)) state.upgrades[id] = Math.min(UPGRADES[id].max, state.upgrades[id] + 1); }, get jammed() { return jammed; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
+  return { root, headlight, update, setFarmers, snapshot, applySnapshot, setRemote: (on) => { remote = on; }, standOn, setBridge: (b) => { bridge = b; }, get falling() { return fall !== null; }, get fallTime() { return fall ? fall.t : 0; }, chocks, chockSpot, wheelPositions, gripPoint, handPoints, freeSlots, grab, release, setTakenElsewhere: (fn) => { takenElsewhere = fn; }, colliders, knock, velocity, state, upgrade: (id) => { if (Object.hasOwn(UPGRADES, id)) state.upgrades[id] = Math.min(UPGRADES[id].max, state.upgrades[id] + 1); }, get jammed() { return jammed; }, teleport, anchor, rope, ropeSpeedLimit: PUSH_SPEED };
 }

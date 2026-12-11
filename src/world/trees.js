@@ -81,7 +81,7 @@ function leafTexture() {
 
 // Tapered tube along a curve. Frames use parallel transport (no Frenet flips, so no twisting),
 // the seam normals are welded, and the tip is closed with a small cap.
-function taperedTube(points, r0, r1, rng, { segs = 10, radial = 10, flare = 0, flareRange = [0, 0.18] } = {}) {
+export function taperedTube(points, r0, r1, rng, { segs = 10, radial = 10, flare = 0, flareRange = [0, 0.18] } = {}) {
   const curve = new THREE.CatmullRomCurve3(points);
   const length = curve.getLength();
   const T = [], N = [], B = [];
@@ -444,7 +444,7 @@ export function createFellableTree(x, z, uniforms, seed, { height = 8, radius = 
 }
 
 let barkShared = null;
-const sharedBark = () => (barkShared ??= barkTexture());
+export const sharedBark = () => (barkShared ??= barkTexture());
 
 // Shared by tree crowns and bushes.
 export function leafMaterial(uniforms) {

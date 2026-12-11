@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, groundHeight, inPlay, gloomAt, WATER_LEVEL } from './world/geography.js';
+import { heightAt, groundHeight, inPlay, gloomAt, shadeAt, WATER_LEVEL } from './world/geography.js';
 import { SKY_HORIZON } from './world/sky.js';
 import { createRenderer } from './core/renderer.js';
 import { createLighting } from './core/lighting.js';
@@ -21,9 +21,9 @@ import { createFire } from './items/fire.js';
 import { createPickups } from './items/pickups.js';
 import { createWorkshop } from './game/workshop.js';
 import { createWorkshopScreen } from './ui/workshop.js';
-import { MATERIALS } from './game/catalog.js';
-import { scatter } from './game/scatter.js';
-import { createBag } from './game/bag.js';
+import { MATERIALS, UPGRADES } from './game/catalog.js';
+import { scatter, caches } from './game/scatter.js';
+import { createBag, createPacks } from './game/bag.js';
 import { createHealth, collapse } from './game/health.js';
 import { createInteractions } from './game/interact.js';
 import { createGoal } from './game/goal.js';
@@ -33,6 +33,7 @@ import { createCheckpoint } from './game/checkpoint.js';
 import { createVote } from './game/vote.js';
 import { createRescue } from './game/rescue.js';
 import { createLobby } from './ui/lobby.js';
+import { invitedCode } from './net/protocol.js';
 import { createLobbyView } from './ui/lobbyView.js';
 import { createHud } from './ui/hud.js';
 import { createCompass } from './ui/compass.js';
@@ -71,13 +72,18 @@ const actors = createActors();
 const health = createHealth();
 // Solo or hosting, the local farmer is tracked from the start; online the roster takes over.
 health.join(actors.self);
-const rope = createRope(scene, mill.userData.ropeStart, wagon, trees.colliders, actors);
-const chock = createChock(scene, mill.userData.chockStart, wagon, actors);
+// The rope goes round the trees, and round the stump at the mouth of the dark woods (level 4).
+const rope = createRope(scene, mill.userData.ropeStart, wagon, [...trees.colliders, world.forest.ropeStump], actors);
+const chock = createChock(scene, mill.userData.chockStart, wagon);
 // Matches next to the rope and chock; logs along the routes of the levels that ask for them.
 const { chockStart, ropeStart } = mill.userData;
-const bag = createBag();
+// Materials go straight into the wagon's store (the team's); matches into the finder's own bag.
+const store = createBag(Object.keys(MATERIALS));
+// Debug starts with every upgrade's materials in the wagon and matches in each bag, so testing needs no looting.
+if (debug) for (const up of Object.values(UPGRADES)) for (const [kind, n] of Object.entries(up.cost)) store.add(kind, n * up.max);
+const packs = createPacks(debug ? { matches: 20 } : {});
 const fire = createFire({
-  scene, wagon, actors, bag, uniforms,
+  scene, wagon, actors, packs, uniforms,
   matchesSpot: { x: chockStart.x + (chockStart.x - ropeStart.x) * 0.9, z: chockStart.z + (chockStart.z - ropeStart.z) * 0.9 },
   route: levelLayout.filter((l) => l.def.branchesAlong).flatMap((l) => l.route),
   obstacles: staticColliders,
@@ -86,23 +92,37 @@ const bridge = createBridge({ scene, character, uniforms, colliders: staticColli
 wagon.setBridge(bridge);
 const milk = createMilk(scene, levelLayout.flatMap((l, level) => l.milk.map((spot) => ({ ...spot, level }))), actors);
 
-// Extra finds off the routes, from one seeded scatter (every client builds the same, in the same order).
+// Extra finds off the routes, from seeded scatters (every client builds the same, in the same order).
+// Wood and matches lie near the way: the fires need them. Of the materials and honey a third does too;
+// the rest, and the headlight's parts, wait in caches well off it, a reward for whoever goes looking.
 const isFree = (x, z) => inPlay(x, z) && groundHeight(x, z) > WATER_LEVEL + 0.3
   && !staticColliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1) && !crossing.blocks(x, z);
 const FIND_KINDS = [...Object.keys(MATERIALS), 'honey', 'box', 'branch'];
+const NEAR_ONLY = ['box', 'branch'];
 const pickupSpots = [];
-levelLayout.flatMap((l) => l.finds).forEach(({ route, seed, fallbackNear, swarm, ...counts }) => {
-  const kinds = FIND_KINDS.flatMap((k) => Array(counts[k] ?? 0).fill(k));
-  const found = scatter({ route, count: kinds.length, near: [8, 25], seed, isFree, fallbackNear });
-  found.forEach((spot, i) => {
-    if (kinds[i] === 'box') fire.addMatchBox(spot.x, spot.z, 3);
-    else if (kinds[i] === 'branch') fire.addBranch(spot.x, spot.z, swarm || i % 2 === 0);
-    else pickupSpots.push({ kind: kinds[i], ...spot });
+levelLayout.flatMap((l, level) => l.finds.map((find) => ({ ...find, level }))).forEach(({ route, seed, fallbackNear, swarm, level, ...counts }) => {
+  const near = [], left = {};
+  for (const k of FIND_KINDS) {
+    const n = counts[k] ?? 0, keep = NEAR_ONLY.includes(k) ? n : MATERIALS[k]?.unique ? 0 : Math.ceil(n / 3);
+    near.push(...Array(keep).fill(k));
+    left[k] = n - keep;
+  }
+  // Dealt in turn, so a cache mixes its kinds.
+  const hidden = [];
+  while (FIND_KINDS.some((k) => left[k] > 0)) for (const k of FIND_KINDS) if (left[k] > 0) { hidden.push(k); left[k]--; }
+  const cached = caches({ route, count: hidden.length, seed: seed + 1, isFree });
+  // What found no cache goes back near the way.
+  near.push(...hidden.splice(cached.length));
+  const found = scatter({ route, count: near.length, near: [8, 25], seed, isFree, fallbackNear });
+  [...found.map((spot, i) => ({ spot, kind: near[i], i })), ...cached.map((spot, i) => ({ spot, kind: hidden[i], i }))].forEach(({ spot, kind, i }) => {
+    if (kind === 'box') fire.addMatchBox(spot.x, spot.z, 3);
+    else if (kind === 'branch') fire.addBranch(spot.x, spot.z, swarm || i % 2 === 0);
+    else pickupSpots.push({ kind, level, ...spot });
   });
 });
-const pickups = createPickups({ scene, bag, health, spots: pickupSpots });
-const workshop = createWorkshop({ wagon, bag, actors, health });
-const nameOf = (id) => session.players.find((p) => p.id === id)?.name ?? 'Fermier';
+const pickups = createPickups({ scene, store, health, spots: pickupSpots });
+const workshop = createWorkshop({ wagon, store, actors, health });
+const nameOf = (id) => session.players.find((p) => p.id === id)?.name ?? 'Farmer';
 const rescue = createRescue({ health, positionOf: (id) => actors.get(id)?.position, nameOf });
 const vote = createVote();
 const interactions = createInteractions({ bridge, fire, milk, chock, rope, pickups, rescue, workshop });
@@ -145,11 +165,20 @@ const upgrades = { snapshot: () => wagon.state.upgrades, applySnapshot: (u) => {
 const levels = createLevels({
   scene, wagon, player, bot, health,
   items: { milk, bridge },
-  checkpoint: createCheckpoint({ bag, pickups, fire, upgrades }),
+  checkpoint: createCheckpoint({ store, packs, pickups, fire, upgrades }),
   workshop,
   cheerers: [character, botCharacter],
-  levels: levelLayout.map(({ def, start }, i) => ({ def, start, goal: goals[i] })),
+  levels: levelLayout.map(({ def, start, afterFall }, i) => ({ def, start, afterFall, goal: goals[i] })),
+  onStart: (i) => stockUp(i),
 });
+// Debug: the rope, the chock and a carton of milk in the bag of whoever runs the world, on every level start.
+function stockUp(i) {
+  if (!debug || session.role === 'guest') return;
+  rope.give(actors.self);
+  chock.give(actors.self);
+  milk.give(actors.self, i);
+}
+stockUp(0);
 // R restarts the level: held for RESTART_HOLD (so a stray press does nothing), then agreed by every player online.
 const RESTART_HOLD = 1;
 let restartHeld = null;
@@ -166,7 +195,7 @@ addEventListener('keyup', (e) => { if (e.code === 'KeyR') restartHeld = null; })
 player.spawn(start.x, start.z, start.lookX, start.lookZ);
 
 // The player's name over their head: shown in the lobby only (in game, names are for the others).
-const playerTag = nameTag('Fermier');
+const playerTag = nameTag('Farmer');
 playerTag.position.y = character.height + 0.2;
 character.root.add(playerTag);
 
@@ -177,12 +206,16 @@ player.controls.addEventListener('lock', () => { overlay.classList.add('hidden')
 player.controls.addEventListener('unlock', () => { if (!workshopScreen.isOpen) overlay.classList.remove('hidden'); });
 
 let chosenSkin = SKINS[0];
-const lobbyOthers = [{ name: 'Bot', colors: botColors, role: 'Bot assistant' }];
+const lobbyOthers = [{ name: 'Bot', colors: botColors, role: 'Helper bot' }];
 // Lobby first: the farmer stands by the mill facing the camera while the player picks a character and a name.
 let joined = null;
+// Read once, then taken off the address: a reload (the host left) must not knock at a game that is over.
+const invite = invitedCode(location.search);
+if (invite) history.replaceState(null, '', location.pathname);
 const lobby = createLobby({
   skins: SKINS,
   others: lobbyOthers,
+  invite,
   onHost: async ({ name, skin }) => {
     const opened = await session.host({ name, skin: skin.id });
     sync.begin();
@@ -208,7 +241,7 @@ renderer.domElement.addEventListener('click', () => { if (!player.controls.isLoc
 // The lobby lists who is in the online game; just the bot while nobody has joined.
 session.on('roster', (players) => {
   const others = players.filter((p) => p.id !== session.selfId)
-    .map((p) => ({ name: p.name, colors: skinById(p.skin).colors, portrait: skinById(p.skin).portrait, role: p.host ? 'Hôte' : 'Collègue' }));
+    .map((p) => ({ name: p.name, colors: skinById(p.skin).colors, portrait: skinById(p.skin).portrait, role: p.host ? 'Host' : 'Guest' }));
   lobby.setPlayers(others.length ? others : lobbyOthers);
 });
 // The farmer turns their back to the mill and the wagon (between them), so the camera facing the
@@ -255,13 +288,13 @@ const compass = createCompass(camera, [
 ]);
 const sync = createSync({
   session, wagon, levels, dayNight, player, bot, remote, actors, interactions,
-  items: { chock, milk, fire, bridge, rope, bag, pickups, workshop, vote, rescue }, health, wolves,
+  items: { chock, milk, fire, bridge, rope, store, packs, pickups, workshop, vote, rescue }, health, wolves,
   onVote: (id) => { if (vote.press(id, playerIds())) restartLevel(); },
   // Nothing left to play here: back to the lobby.
   onHostLost: () => setTimeout(() => location.reload(), 3000),
 });
-const hudState = { get players() { return playerIds(); }, get restartHeld() { return restartHeld === null ? null : restartHeld / RESTART_HOLD; }, vote, rescue, nameOf, health, actors, interactions, sync, workshop, levels, wagon, farmers: 0, bridge, fire, bag, milk, chock, rope, bot, player, dayNight, pixelRatio };
-const workshopScreen = createWorkshopScreen({ workshop, sync, bag, player, wagon, camera, actors, nameOf, overlay });
+const hudState = { get players() { return playerIds(); }, get restartHeld() { return restartHeld === null ? null : restartHeld / RESTART_HOLD; }, vote, rescue, nameOf, health, actors, interactions, sync, workshop, levels, wagon, farmers: 0, bridge, fire, store, packs, pickups, milk, chock, rope, bot, player, dayNight, pixelRatio };
+const workshopScreen = createWorkshopScreen({ workshop, sync, store, player, wagon, camera, actors, nameOf, overlay });
 
 // Everyone down restarts the level; one down gets back up (host only: guests get both in the world).
 // A farmer helped up stands where they lay; any other comes back by the wagon.
@@ -359,7 +392,7 @@ function frame(dt) {
   herd.forEach((c) => c.update(dt, player.position, herd));
   syncObstacles();
 
-  lighting.update(dayNight.update(dt, gloomAt(player.position.x, player.position.z)), camera.position);
+  lighting.update(dayNight.update(dt, shadeAt(player.position.x, player.position.z)), camera.position);
   compass.update();
   world.update(dt, camera, player.position);
 }
@@ -370,7 +403,7 @@ renderer.setAnimationLoop(() => {
 
 // Debug handle for the console and the screenshot scripts.
 if (import.meta.env.DEV || debug) {
-  window.game = { workshopScreen, health, rescue, vote, wolves, step: (dt) => frame(dt), interactions, actors, session, sync, remote, ...world, SKINS, bridge, goals, fire, bag, pickups, workshop, dayNight, gloomAt, milk, chock, levels, startLevel: levels.start, bot, rope, wagon, character, uniforms, player, camera, scene, herd, renderer, heightAt, world };
+  window.game = { workshopScreen, health, rescue, vote, wolves, step: (dt) => frame(dt), interactions, actors, session, sync, remote, ...world, SKINS, bridge, goals, fire, store, packs, pickups, workshop, dayNight, gloomAt, milk, chock, levels, startLevel: levels.start, bot, rope, wagon, character, uniforms, player, camera, scene, herd, renderer, heightAt, world };
 }
 
 // Lift the loading screen once every material has been compiled and a few frames drawn: until then

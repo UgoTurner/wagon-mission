@@ -21,12 +21,22 @@ export function normalizeCode(input) {
   return code.length === CODE_LENGTH && [...code].every((c) => ALPHABET.includes(c)) ? code : null;
 }
 
+// The page's address with the game's code, for the host to share: opening it joins that game.
+export function inviteLink(code, href) {
+  const url = new URL(href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('join', code);
+  return url.href;
+}
+export const invitedCode = (search) => normalizeCode(new URLSearchParams(search).get('join') ?? undefined);
+
 export const peerIdFor = (code) => `wagon-mission-${code.toUpperCase()}`;
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const str = (v, max = 64) => typeof v === 'string' && v.length <= max;
 const obj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const POSES = [null, 'push', 'pull', 'rope', 'drink'];
+const POSES = [null, 'push', 'pull', 'rope', 'drink', 'crank'];
 const WOLF_STATES = ['prowl', 'lunge', 'flee'];
 const optional = (v, check) => v === undefined || check(v);
 const bool = (v) => typeof v === 'boolean';
@@ -61,7 +71,7 @@ const CHECKS = {
   [MSG.VOTE]: () => true,
   // A guest's workshop: start crafting an upgrade, or stop.
   [MSG.CRAFT]: (m) => (m.cancel === undefined ? Object.hasOwn(UPGRADES, m.upgrade) : m.cancel === true),
-  // key: 0 or absent for E, 1..5 for a bag key, 6 for G (put down the last thing picked up).
+  // key: 0 or absent for E, 1..5 for a bag key, 6 for G (plant the torch).
   [MSG.ACT]: (m) => num(m.x) && num(m.y) && num(m.z) && num(m.facing) && optional(m.key, (k) => Number.isInteger(k) && k >= 0 && k <= 6),
   [MSG.WORLD]: (m) => num(m.t) && wagon(m.wagon) && levels(m.levels) && num(m.clock)
     && Array.isArray(m.farmers) && m.farmers.every((f) => str(f.id) && farmerPose(f))

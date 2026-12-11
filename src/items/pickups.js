@@ -71,14 +71,14 @@ const MAKERS = {
 };
 
 const HINTS = {
-  ...Object.fromEntries(Object.entries(MATERIALS).map(([kind, m]) => [kind, `E : ${m.hint} (dans le sac commun de l’équipe)`])),
-  honey: 'E : manger le miel',
+  ...Object.fromEntries(Object.entries(MATERIALS).map(([kind, m]) => [kind, `E: ${m.hint} (stored in the wagon, for the workshop)`])),
+  honey: 'E: eat the honey',
 };
 
-// Things to find around the map: the wagon materials go into the team bag, a honey jar is eaten on the
+// Things to find around the map: the wagon materials go straight into the wagon's store, a honey jar is eaten on the
 // spot. Every client builds the same list in the same order: the snapshot is just the ids taken. Only the
 // host (or solo) takes them, through the shared E chain.
-export function createPickups({ scene, bag, health, spots }) {
+export function createPickups({ scene, store, health, spots }) {
   const list = spots.map((s, id) => {
     const obj = MAKERS[s.kind]();
     obj.position.set(s.x, groundHeight(s.x, s.z), s.z);
@@ -92,7 +92,7 @@ export function createPickups({ scene, bag, health, spots }) {
       glint.position.set(s.x, obj.position.y + 0.35, s.z);
       scene.add(glint);
     }
-    return { id, kind: s.kind, x: s.x, z: s.z, obj, glint, taken: false };
+    return { id, kind: s.kind, level: s.level, x: s.x, z: s.z, obj, glint, taken: false };
   });
 
   // The glints pulse, each out of step with the others, so a find catches the eye from afar.
@@ -126,14 +126,14 @@ export function createPickups({ scene, bag, health, spots }) {
     q.obj.visible = false;
     if (q.glint) q.glint.visible = false;
     if (q.kind === 'honey') health.heal(actor, HONEY_HEAL);
-    else bag.add(q.kind, 1);
+    else store.add(q.kind, 1);
     return true;
   }
 
   function hint(actor, p) {
     const q = nearest(p, full(actor));
     if (q) return HINTS[q.kind];
-    return nearest(p)?.kind === 'honey' ? 'Un pot de miel : tu n’as pas faim, garde-le pour plus tard' : '';
+    return nearest(p)?.kind === 'honey' ? 'A jar of honey: you’re not hungry, save it for later' : '';
   }
   const snapshot = () => list.filter((q) => q.taken).map((q) => q.id);
   function applySnapshot(ids) {
@@ -141,5 +141,12 @@ export function createPickups({ scene, bag, health, spots }) {
     for (const q of list) { q.taken = taken.has(q.id); q.obj.visible = !q.taken; if (q.glint) q.glint.visible = !q.taken; }
   }
 
-  return { take, hint, update, snapshot, applySnapshot, list };
+  // Wagon materials still lying on the levels up to `level`, as { kind: count }: every one is needed.
+  function leftBehind(level) {
+    const left = {};
+    for (const q of list) if (!q.taken && MATERIALS[q.kind] && q.level <= level) left[q.kind] = (left[q.kind] ?? 0) + 1;
+    return left;
+  }
+
+  return { take, hint, update, snapshot, applySnapshot, leftBehind, list };
 }

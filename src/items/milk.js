@@ -104,15 +104,6 @@ export function createMilk(scene, homes, actors, makeCarton = createCarton) {
     return true;
   }
 
-  // G: put it down in front of the farmer, for a teammate to pick up.
-  function drop(actor, p, facing = 0) {
-    const c = held(actor, 'carried');
-    if (!c) return false;
-    const x = p.x + Math.sin(facing) * 0.5, z = p.z + Math.cos(facing) * 0.5;
-    putDown(c, x, z, p.y ?? groundHeight(p.x, p.z));
-    return true;
-  }
-
   // The holder left: the carton lies where they stood.
   function releaseActor(id, p) {
     const c = held(id, 'carried', 'drinking');
@@ -188,11 +179,17 @@ export function createMilk(scene, homes, actors, makeCarton = createCarton) {
   const boostLeft = (actor) => boosts[actor] ?? 0;
 
   return {
-    pickUp, drink, drop, update, releaseActor, snapshot, applySnapshot, boostLeft, restock, setRemote: (on) => { remote = on; },
-    hint: (actor, p) => (nearest(p) && !held(actor, 'carried', 'drinking') ? 'E : ramasser le lait' : ''),
-    idleHint: (actor) => (held(actor, 'carried') ? 'E : boire le lait' : ''),
+    pickUp, drink, update, releaseActor, snapshot, applySnapshot, boostLeft, restock, setRemote: (on) => { remote = on; },
+    hint: (actor, p) => (nearest(p) && !held(actor, 'carried', 'drinking') ? 'E: pick up the milk' : ''),
+    idleHint: (actor) => (held(actor, 'carried') ? 'E: drink the milk' : ''),
     drinking: (actor) => !!held(actor, 'drinking'),
     carried: (actor) => !!held(actor, 'carried'),
+    // Debug: a carton if the actor has none, this level's first (the first level has none of its own).
+    give: (actor, level) => {
+      const free = cartons.filter((k) => k.state === 'ground' || k.state === 'hidden');
+      const c = free.find((k) => k.level === level) ?? free[0];
+      if (c && !held(actor, 'carried', 'drinking')) Object.assign(c, { state: 'carried', holder: actor });
+    },
     power: (actor) => (boostLeft(actor) > 0 ? MILK_BOOST : 1),
   };
 }

@@ -15,12 +15,12 @@ function setup() {
 
 test('a teammate staying beside the fallen farmer gets them up where they lay', () => {
   const { health, rescue } = setup();
-  assert.equal(rescue.hint('b', { x: 1, z: 0 }), 'E : relever A');
+  assert.equal(rescue.hint('b', { x: 1, z: 0 }), 'E: revive A');
   assert.equal(rescue.interact('c', { x: 30, z: 0 }), false);
   assert.equal(rescue.interact('b', { x: 1, z: 0 }), true);
   rescue.update(RESCUE_HOLD - 0.1);
   assert.equal(health.alive('a'), false);
-  assert.match(rescue.hint('b', { x: 1, z: 0 }), /^Tu relèves A… 1 s$/);
+  assert.match(rescue.hint('b', { x: 1, z: 0 }), /^Reviving A… 1 s$/);
   rescue.update(0.2);
   assert.equal(health.get('a'), RESCUE_HEALTH);
   assert.equal(rescue.revivedBy('a'), 'b');

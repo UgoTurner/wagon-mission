@@ -8,11 +8,11 @@ const REACH = 0.7;
 
 // Tab cycles through the orders, in this order.
 export const BOT_ORDERS = [
-  { id: 'auto', label: 'Auto : te suit et aide au chariot' },
-  { id: 'push', label: 'Pousse le chariot' },
-  { id: 'pull', label: 'Tire le chariot par le timon' },
-  { id: 'wait', label: 'Attend ici' },
-  { id: 'follow', label: 'Te suit sans toucher au chariot' },
+  { id: 'auto', label: 'Auto: follows you and helps with the wagon' },
+  { id: 'push', label: 'Pushes the wagon' },
+  { id: 'pull', label: 'Pulls the wagon by the front handle' },
+  { id: 'wait', label: 'Waits here' },
+  { id: 'follow', label: 'Follows you, leaves the wagon alone' },
 ];
 
 // A helper farmer: tags along behind the player, and whenever the player works the wagon (pushing,
@@ -46,7 +46,7 @@ export function createBot(scene, { start, colliders, wagon, player, rope, charac
     // Ordered to a handle: take it, unless the player already holds that one.
     if (order === 'push' || order === 'pull') return pg?.kind === order ? (order === 'push' ? 'pull' : 'push') : order;
     if (pg) return pg.kind === 'push' ? 'pull' : 'push';
-    if (rope.state === 'pulley') return rope.anchorFront ? 'push' : 'pull';
+    if (rope.taut) return rope.anchorFront ? 'push' : 'pull';
     return null;
   }
   // Same direction as the player: their drive at the wagon, or the way the rope is hauling.

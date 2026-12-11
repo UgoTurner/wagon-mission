@@ -715,20 +715,20 @@ const DEFAULT_LOOK = { skin: '#5e37a3', root: '#5b33a0', tip: '#b48cf2', ribbon:
 
 // The characters players can pick in the lobby. badge: the colour shown on the lobby card's band.
 export const SKINS = [
-  { id: 'farmer', name: 'Fermier', colors: DEFAULT_LOOK, badge: DEFAULT_LOOK.ribbon },
+  { id: 'farmer', name: 'Farmer', colors: DEFAULT_LOOK, badge: DEFAULT_LOOK.ribbon },
   { id: 'cowboy', name: 'Cowboy', outfit: { top: 'western', hat: 'cowboyHat', hatColor: '#ff2a2a', boots: 'santiags' }, badge: '#ff2a2a',
     colors: { skin: '#b0571f', root: '#a84f1a', tip: '#f4b56a', ribbon: '#c8452f' } },
-  { id: 'lumberjack', name: 'Bûcheron', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
+  { id: 'lumberjack', name: 'Lumberjack', outfit: { top: 'flannel', shorts: 'canvas', hat: 'chapka', boots: 'workBoots' }, badge: '#b8241e',
     colors: { skin: '#d9779c', root: '#cf6b93', tip: '#ffc4dc', ribbon: '#c8452f' } },
 ];
 // The women's versions: slimmer figure, no moustache but eyelashes and a triangle scarf; overalls,
 // western jeans and a shirt dress.
 SKINS.push(
-  { ...SKINS[0], id: 'farmgirl', name: 'Fermière', body: 'f', face: { moustache: false, lashes: true },
+  { ...SKINS[0], id: 'farmgirl', name: 'Farmgirl', body: 'f', face: { moustache: false, lashes: true },
     outfit: { bottom: 'overalls', scarf: '#d23b2f', hair: 'hairBraids' } },
   { ...SKINS[1], id: 'cowgirl', name: 'Cowgirl', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[1].outfit, bottom: 'jeansWestern', scarf: '#f2b705', hair: 'hairLong' } },
-  { ...SKINS[2], id: 'lumberjill', name: 'Bûcheronne', body: 'f', face: { moustache: false, lashes: true },
+  { ...SKINS[2], id: 'lumberjill', name: 'Lumberjill', body: 'f', face: { moustache: false, lashes: true },
     outfit: { ...SKINS[2].outfit, bottom: 'skirtPlaid', scarf: '#2f6b44', hair: 'hairPony' } },
 );
 // Lobby order alternates: each man followed by his female version.
@@ -1645,7 +1645,7 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   // Waving hello: the right hand up beside the head, the forearm rocking from the elbow.
   const WAVE_TIME = 2.4;
   let waveT = 0, waveW = 0;
-  let pushW = 0, pullW = 0, ropeW = 0, drinkW = 0, torchW = 0, strain = 0, axeW = 0, chopW = 0, carryW = 0;
+  let pushW = 0, pullW = 0, ropeW = 0, crankW = 0, crankA = 0, drinkW = 0, torchW = 0, strain = 0, axeW = 0, chopW = 0, carryW = 0;
   // Axe poses along the swing: carried low, wound up over the right shoulder, struck into a trunk.
   const AXE_POSES = {
     rest: { p: new THREE.Vector3(-0.5, 0.42, 0.24), r: new THREE.Euler(1.15, 0, 0.25) },
@@ -1665,7 +1665,7 @@ export function createCharacter(colors = DEFAULT_LOOK) {
   // axe: holding the axe; chop: progress 0..1 through a swing (null when not chopping).
   // carry: a plank in both hands.
   // floor: lowest height the boots may step down to (null: wherever the ground is).
-  function update(dt, { speed = 0, grounded = true, sprint = false, verticalSpeed = 0, pose = null, effort = 0, dir = 1, hands = null, torch = false, axe = false, chop = null, carry = false, floor = null }) {
+  function update(dt, { speed = 0, grounded = true, sprint = false, verticalSpeed = 0, pose = null, effort = 0, dir = 1, hands = null, torch = false, axe = false, chop = null, carry = false, floor = null, crank = null }) {
     torchW = THREE.MathUtils.damp(torchW, torch ? 1 : 0, 8, dt);
     axeW = THREE.MathUtils.damp(axeW, axe ? 1 : 0, 10, dt);
     chopW = THREE.MathUtils.damp(chopW, chop !== null ? 1 : 0, 14, dt);
@@ -1679,10 +1679,13 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     pushW = THREE.MathUtils.damp(pushW, pose === 'push' ? 1 : 0, 8, dt);
     pullW = THREE.MathUtils.damp(pullW, pose === 'pull' ? 1 : 0, 8, dt);
     ropeW = THREE.MathUtils.damp(ropeW, pose === 'rope' ? 1 : 0, 8, dt);
+    crankW = THREE.MathUtils.damp(crankW, pose === 'crank' ? 1 : 0, 8, dt);
+    // Where the handle is on its turn; a farmer seen from afar just turns with their effort.
+    crankA = crank ?? crankA + dt * 7 * effort;
     drinkW = THREE.MathUtils.damp(drinkW, pose === 'drink' ? 1 : 0, 9, dt);
     strain = THREE.MathUtils.damp(strain, pose ? effort : 0, 5, dt);
     dizzy = Math.max(0, dizzy - dt);
-    const holding = pushW + pullW + ropeW;
+    const holding = pushW + pullW + ropeW + crankW;
     dust.update(dt, root.parent);
     const moving = speed > 0.3;
     const gait = Math.min(1, speed / 4);
@@ -1726,6 +1729,8 @@ export function createCharacter(colors = DEFAULT_LOOK) {
     body.rotation.x = (0.04 + run * 0.08) * gaitW + pushW * (0.16 + 0.1 * strain) + pullW * (0.06 + 0.06 * strain)
       // Hauling on a rope: sitting back against it.
       - ropeW * (0.1 + 0.22 * strain)
+      // Cranking: the back rocks forward as the handle goes away (sin > 0) and down, so the fists stay on it.
+      + crankW * (0.34 + 0.24 * Math.sin(crankA) - 0.06 * Math.cos(crankA) + 0.06 * strain)
       // Drinking: head tipped back.
       - drinkW * 0.16 + flipA
       // Chopping: rocking back on the wind-up and over into the blow; a plank's weight pulls back a touch.
@@ -1733,7 +1738,9 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       - carryW * 0.05;
     // Legs are nearly straight at full height, so even a few centimetres of dip bends the knees a lot.
     body.position.y = (settle * THREE.MathUtils.lerp(0.02, -0.04, run) - 0.03 - 0.03 * run) * gaitW - 0.008
-      + FLIP_PIVOT * (1 - Math.cos(flipA));
+      + FLIP_PIVOT * (1 - Math.cos(flipA))
+      // Knees bent at the winch, dipping as the handle goes down.
+      - crankW * (0.05 - 0.035 * Math.cos(crankA));
     body.position.z = -FLIP_PIVOT * Math.sin(flipA);
     // Straining against a wagon that will not budge: a little shudder.
     body.position.x = Math.sin(t * 55) * 0.006 * strain * Math.max(0, 1 - speed / 0.6);
@@ -1798,7 +1805,7 @@ export function createCharacter(colors = DEFAULT_LOOK) {
       hand.rotation.x = -0.15;
       // Pushing: both arms straight out onto the tailgate. Pulling: arms back, fists on the drawbar.
       const free = 1 - holding;
-      shoulder.rotation.x = shoulder.rotation.x * free - 1.5 * pushW + 0.5 * pullW - 1.2 * ropeW;
+      shoulder.rotation.x = shoulder.rotation.x * free - 1.5 * pushW + 0.5 * pullW - 1.2 * ropeW - 1.1 * crankW;
       shoulder.rotation.z = shoulder.rotation.z * free + side * (0.12 * pushW + 0.18 * pullW);
       elbow.rotation.x = elbow.rotation.x * free - (0.3 - 0.15 * strain) * pushW - 0.1 * pullW;
       hand.rotation.x = hand.rotation.x * free - 0.5 * pushW;

@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 const allowedHosts = ['.ngrok-free.app'];
 
 export default defineConfig({
+  // Relative paths: the build runs from any folder, such as a GitHub Pages project site (/<repo>/).
+  base: './',
   server: { allowedHosts },
   preview: { allowedHosts },
   build: {

@@ -10,10 +10,11 @@ import { seg } from './route.js';
 // - flag(map): { center, from, fade }: where its flag stands, its arch open towards `from`; `fade` is
 //   how far the flat pad under it blends into the slope. Read while the ground is shaped.
 // - start(map): the wagon's pose { x, z, yaw } as the level starts.
+// - afterFall(map): where the wagon is put back after falling into the river; the level's start by default.
 // - route(map): the way to the flag, as segments; a straight line from the start by default.
 // - par: target times in seconds { gold, silver, bronze }.
-// - finds: the items scattered along the way, one entry per stretch: { seed, nails, strips, honey, box,
-//   branch, route?, fallbackNear?, swarm? }.
+// - finds: the items scattered along the way, one entry per stretch: { seed, <kind>: count, route?,
+//   fallbackNear?, swarm? }, kinds being the catalogue's materials, honey, box and branch.
 // - branchesAlong: the fire's own branches are spread along this level's route.
 // - milk(map): [{ x, z }]: where its cartons of milk lie, put back on each (re)start of the level.
 // - wolves: the pack hunts here at night and in the gloom; health and bag always shown.
@@ -37,7 +38,7 @@ export function layOut(landmarks, spots) {
     map.start = def.start(map);
     const route = def.route?.(map) ?? [seg(map.start, map.flag)];
     return {
-      def, start: map.start, route,
+      def, start: map.start, afterFall: def.afterFall?.(map) ?? map.start, route,
       finds: (def.finds ?? []).map(({ route: own, ...find }) => ({ ...find, route: own?.(map) ?? route })),
       milk: def.milk?.(map) ?? [],
     };

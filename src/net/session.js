@@ -1,18 +1,18 @@
 import { MSG, makeCode, peerIdFor, normalizeCode, validate } from './protocol.js';
 
 export const MAX_PLAYERS = 10;
-const NO_GAME = 'Aucune partie avec ce code';
-const UNREACHABLE = 'Impossible de joindre l’hôte (réseau bloqué ?)';
-const FULL = `Partie complète (${MAX_PLAYERS}/${MAX_PLAYERS})`;
+const NO_GAME = 'No game with this code';
+const UNREACHABLE = 'Can’t reach the host (network blocked?)';
+const FULL = `Game full (${MAX_PLAYERS}/${MAX_PLAYERS})`;
 
 // Loaded on first use only: the module is browser code, and the tests inject their own peers.
-const peerJs = (id) => import('peerjs').then(({ Peer }) => new Peer(id));
+const trystero = (id) => import('./trysteroPeer.js').then(({ createTrysteroPeer }) => createTrysteroPeer(id));
 
 // Who is in the game and the wires between them. The host keeps one connection per guest; a guest
 // only talks to the host. Solo until host() or join() succeeds.
-// A peer silent this long is gone: PeerJS does not always report a closed tab. Pings from a timer
+// A peer silent this long is gone: a closed tab is not always reported. Pings from a timer
 // keep a tab in the background (no frames, so no game messages) alive.
-export function createSession({ createPeer = peerJs, timeoutMs = 10000, silentAfterMs = 15000 } = {}) {
+export function createSession({ createPeer = trystero, timeoutMs = 20000, silentAfterMs = 15000 } = {}) {
   const handlers = {};
   const emit = (ev, ...args) => (handlers[ev] || []).forEach((fn) => fn(...args));
   let role = 'solo', code = null, selfId = null, peer = null, players = [];

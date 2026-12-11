@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { wagonMass, wheelJams, stoneDrag, moveJams, runsOver, tyredWheels, readUpgrades } from '../../src/entities/wagon.js';
 
-test('the load stops growing once the four places on the handles are taken', () => {
-  for (const [farmers, kg] of [[1, 120], [2, 210], [4, 390], [5, 390], [10, 390]]) assert.equal(wagonMass(farmers), kg, `${farmers} farmers`);
+test('the load grows with the team, half as fast once the four places on the handles are taken', () => {
+  for (const [farmers, kg] of [[1, 120], [2, 210], [4, 390], [5, 435], [10, 660]]) assert.equal(wagonMass(farmers), kg, `${farmers} farmers`);
 });
 
 test('an untyred wheel jams on stones, a tyred one does not; tyres halve the stony drag', () => {

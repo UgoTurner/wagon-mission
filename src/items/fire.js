@@ -102,11 +102,11 @@ function createTorch(flameMap) {
   return g;
 }
 
-// Matches, branches and torches. Pick up the box of matches (they go in the team bag); by a branch on the
+// Matches, branches and torches. Pick up the box of matches (they go in the finder's own bag); by a branch on the
 // ground, E uses a match to make a torch, held in the right hand (no pushing or hauling then), one per actor.
 // E by the wagon sets it in a holder on the front corner to free the hands, E again takes it back. A torch
 // burns for three minutes.
-export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, route, obstacles }) {
+export function createFire({ scene, wagon, actors, packs, uniforms, matchesSpot, route, obstacles }) {
   const flameMap = flameTexture();
 
   // Boxes of matches lying by the other items.
@@ -240,10 +240,13 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
   // A torch planted in the ground within reach.
   const planted = (p) => torches.find((t) => t.where === 'ground' && flat(p, t) < REACH);
 
+  // The headlight takes the holder's place: no torch goes on the wagon any more.
+  const lampFitted = () => wagon.state.upgrades.headlight > 0;
+
   function interact(actor, p) {
     const held = heldBy(actor);
     // Torch in hand beside the wagon: it goes on the wagon; if one is already there, they swap.
-    if (held && besideCart(p)) {
+    if (held && besideCart(p) && !lampFitted()) {
       const old = mounted();
       mount(held);
       if (old) putInHand(old, actor);
@@ -253,7 +256,7 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
     if (box) {
       box.taken = true;
       box.obj.visible = false;
-      bag.add('matches', box.count);
+      packs.add(actor, 'matches', box.count);
       return true;
     }
     const stuck = !held && planted(p);
@@ -265,11 +268,11 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
   }
 
   // Bag key 1: strike a match on the branch at the farmer's feet.
-  const canLight = (actor, p) => !heldBy(actor) && bag.count('matches') > 0 && !!nearLog(p);
+  const canLight = (actor, p) => !heldBy(actor) && packs.count(actor, 'matches') > 0 && !!nearLog(p);
 
   function light(actor, p) {
     const log = canLight(actor, p) && nearLog(p);
-    if (!log || !bag.take('matches', 1)) return false;
+    if (!log || !packs.take(actor, 'matches', 1)) return false;
     log.obj.visible = false;
     const t = newTorch(nextTorchId++, TORCH_LIFE);
     putInHand(t, actor);
@@ -304,28 +307,35 @@ export function createFire({ scene, wagon, actors, bag, uniforms, matchesSpot, r
 
   // What E does with the torch in hand; interact() tries it before anything on the ground.
   const handHint = (actor, p) => {
-    if (!heldBy(actor) || !besideCart(p)) return '';
-    return mounted() ? 'E : échanger avec la torche du chariot' : 'E : poser la torche sur le chariot';
+    if (!heldBy(actor) || !besideCart(p) || lampFitted()) return '';
+    return mounted() ? 'E: swap with the wagon’s torch' : 'E: mount the torch on the wagon';
   };
   function hint(actor, p) {
-    if (nearBox(p)) return 'E : ramasser les allumettes';
-    if (!heldBy(actor) && planted(p)) return 'E : prendre la torche';
+    if (nearBox(p)) return 'E: pick up the matches';
+    if (!heldBy(actor) && planted(p)) return 'E: take the torch';
     return '';
   }
   const lightHint = (actor, p) => {
     if (heldBy(actor) || !nearLog(p)) return '';
-    const matches = bag.count('matches');
-    return matches > 0 ? `1 : allumer une torche (${matches} allumette${matches > 1 ? 's' : ''})` : 'Une branche : il faut des allumettes pour l’allumer';
+    const matches = packs.count(actor, 'matches');
+    return matches > 0 ? `1: light a torch (${matches} match${matches > 1 ? 'es' : ''})` : 'A branch: you need matches to light it';
   };
   // takeBack() comes late in the E chain, so its hint is asked separately.
-  const takeBackHint = (actor, p) => (!heldBy(actor) && mounted() && besideCart(p) ? 'E : prendre la torche' : '');
+  const takeBackHint = (actor, p) => (!heldBy(actor) && mounted() && besideCart(p) ? 'E: take the torch' : '');
 
-  // Every burning torch in world space, for the wolves.
+  // Every burning torch in world space, for the wolves; the headlight keeps them off like a torch on the wagon.
   const world = new THREE.Vector3();
-  const lit = () => torches.filter((t) => t.where !== 'hand' || t.spot).map((t) => {
-    t.obj.getWorldPosition(world);
-    return { x: world.x, z: world.z, where: t.where };
-  });
+  const lit = () => {
+    const out = torches.filter((t) => t.where !== 'hand' || t.spot).map((t) => {
+      t.obj.getWorldPosition(world);
+      return { x: world.x, z: world.z, where: t.where };
+    });
+    if (lampFitted()) {
+      wagon.headlight.root.getWorldPosition(world);
+      out.push({ x: world.x, z: world.z, where: 'cart' });
+    }
+    return out;
+  };
 
   const snapshot = () => ({
     torches: torches.map((t) => ({ id: t.id, life: t.life, where: t.where, holder: t.holder, x: t.x, z: t.z })),

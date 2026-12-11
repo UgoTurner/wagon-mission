@@ -33,22 +33,22 @@ test('host then join', async () => {
 test('unknown code', async () => {
   const net = fakeNetwork();
   const guest = createSession({ createPeer: net.createPeer });
-  await assert.rejects(guest.join('ZZZZZ', me('Guest')), { message: 'Aucune partie avec ce code' });
-  await assert.rejects(guest.join('AB0CD', me('Guest')), { message: 'Aucune partie avec ce code' });
+  await assert.rejects(guest.join('ZZZZZ', me('Guest')), { message: 'No game with this code' });
+  await assert.rejects(guest.join('AB0CD', me('Guest')), { message: 'No game with this code' });
 });
 
 test('join times out', async () => {
   const net = fakeNetwork();
   net.createPeer(peerIdFor('SXWWW')); // a peer that never answers hello
   const guest = createSession({ createPeer: net.createPeer, timeoutMs: 50 });
-  await assert.rejects(guest.join('SXWWW', me('Guest')), { message: 'Impossible de joindre l’hôte (réseau bloqué ?)' });
+  await assert.rejects(guest.join('SXWWW', me('Guest')), { message: 'Can’t reach the host (network blocked?)' });
 });
 
 test('guest past the limit refused', async () => {
   const net = fakeNetwork();
   const { host, code } = await hosted(net);
   for (let i = 1; i < MAX_PLAYERS; i++) await createSession({ createPeer: net.createPeer }).join(code, me(`G${i}`));
-  await assert.rejects(createSession({ createPeer: net.createPeer }).join(code, me('Late')), { message: `Partie complète (${MAX_PLAYERS}/${MAX_PLAYERS})` });
+  await assert.rejects(createSession({ createPeer: net.createPeer }).join(code, me('Late')), { message: `Game full (${MAX_PLAYERS}/${MAX_PLAYERS})` });
   await tick(20);
   assert.equal(host.players.length, MAX_PLAYERS);
 });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, passX, PASS, PASS_HALF, mulberry32 } from './geography.js';
+import { heightAt, passX, trailX, cragAmount, inPlay, PASS, PASS_HALF, mulberry32 } from './geography.js';
 import { rockGeometry } from './rocks.js';
 
 // Where the wagon can get through the stony stretch: a winding lane kept clear of boulders.
@@ -53,6 +53,17 @@ export function createPassRocks() {
     const side = rng() < 0.5 ? -1 : 1;
     const x = passX(z) + side * (PASS_HALF + 2 + rng() * 6);
     placeRock(x, z, 0.7 + rng() * 1.3);
+  }
+
+  // Crags jutting out of the steep valley walls, half buried in them. Drawn after the rest: the layout
+  // above keeps its random numbers.
+  for (let k = 0, n = 0; k < 600 && n < 110; k++) {
+    const z = -165 - rng() * 100, side = rng() < 0.5 ? -1 : 1;
+    const x = (z > -255 ? passX(z) : trailX(z)) + side * (PASS_HALF + 4 + rng() * 30);
+    const steep = Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z), heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+    if (cragAmount(x, z) < 0.6 || steep < 0.7) continue;
+    n++;
+    placeRock(x, z, 1.4 + rng() * 2.2, inPlay(x, z));
   }
 
   geos.forEach((geo, i) => {

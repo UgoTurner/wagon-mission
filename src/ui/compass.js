@@ -12,7 +12,7 @@ export function createCompass(camera, markers) {
   };
   for (let deg = 0; deg < 360; deg += 15) {
     const el = document.createElement('div');
-    const card = { 0: 'N', 90: 'E', 180: 'S', 270: 'O' }[deg] ?? { 45: 'NE', 135: 'SE', 225: 'SO', 315: 'NO' }[deg];
+    const card = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[deg] ?? { 45: 'NE', 135: 'SE', 225: 'SW', 315: 'NW' }[deg];
     if (card) { el.className = `card${deg === 0 ? ' n' : ''}`; el.textContent = card; } else el.className = `tick${deg % 45 === 0 ? ' big' : ''}`;
     const rad = THREE.MathUtils.degToRad(deg);
     add(el, () => rad);

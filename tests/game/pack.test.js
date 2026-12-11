@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { packSize, wolvesActive, wantedPack, scared, pickTarget, canBite } from '../../src/game/pack.js';
 
-test('packSize grows with the players, up to 5', () => {
-  for (const [players, size] of [[1, 2], [2, 3], [3, 3], [4, 4], [10, 5]]) assert.equal(packSize(players), size, `${players} players`);
+test('packSize grows with the players, up to 7', () => {
+  for (const [players, size] of [[1, 2], [2, 3], [3, 3], [4, 4], [6, 5], [10, 7], [12, 7]]) assert.equal(packSize(players), size, `${players} players`);
 });
 
 test('wolvesActive only on a wolf level, at night or in the gloom', () => {

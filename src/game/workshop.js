@@ -3,9 +3,9 @@ import { MATERIALS, UPGRADES } from './catalog.js';
 // From the centre of the wagon: enough to open it from the tailgate, where the farmers stand at a level start.
 export const REACH = 3.5;
 
-// The wagon's workshop: a farmer by the wagon crafts an upgrade from the team bag. The host owns the jobs
+// The wagon's workshop: a farmer by the wagon crafts an upgrade from the materials in the wagon's store. The host owns the jobs
 // (start() and update()); guests ask through the network and see them through the snapshot.
-export function createWorkshop({ wagon, bag, actors, health }) {
+export function createWorkshop({ wagon, store, actors, health }) {
   // actor id -> { upgrade, t }
   const jobs = new Map();
   // actor id -> { upgrade, why }: why a press did nothing, 'taken' (a teammate used the materials or made
@@ -22,7 +22,7 @@ export function createWorkshop({ wagon, bag, actors, health }) {
   function canStart(actor, id) {
     const up = UPGRADES[id];
     return !!up && near(positionOf(actor)) && alive(actor) && !jobs.has(actor)
-      && bag.has(up.cost) && level(id) + running(id) < up.max;
+      && store.has(up.cost) && level(id) + running(id) < up.max;
   }
 
   function start(actor, id) {
@@ -49,7 +49,7 @@ export function createWorkshop({ wagon, bag, actors, health }) {
       const up = UPGRADES[job.upgrade];
       if (job.t < up.time) continue;
       jobs.delete(actor);
-      if (bag.spend(up.cost)) wagon.upgrade(job.upgrade);
+      if (store.spend(up.cost)) wagon.upgrade(job.upgrade);
       else failed.set(actor, { upgrade: job.upgrade, why: 'taken' });
     }
   }
@@ -60,11 +60,12 @@ export function createWorkshop({ wagon, bag, actors, health }) {
   }
 
   function offers(actor) {
-    return Object.entries(UPGRADES).map(([id, up]) => {
+    // Once made as many times as it can be, an upgrade is off the list.
+    return Object.entries(UPGRADES).filter(([id, up]) => level(id) < up.max).map(([id, up]) => {
       const mine = jobs.get(actor);
       return {
         id, name: up.name, done: up.done, level: level(id), max: up.max,
-        cost: Object.entries(up.cost).map(([kind, need]) => ({ kind, name: MATERIALS[kind].name, need, have: bag.count(kind) })),
+        cost: Object.entries(up.cost).map(([kind, need]) => ({ kind, name: MATERIALS[kind].name, need, have: store.count(kind) })),
         canMake: canStart(actor, id),
         progress: mine?.upgrade === id ? Math.min(1, mine.t / up.time) : null,
         others: [...jobs].filter(([who, j]) => who !== actor && j.upgrade === id).map(([who]) => who),

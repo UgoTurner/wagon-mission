@@ -1,4 +1,4 @@
-// An in-memory stand-in for PeerJS: peers find each other by id in a shared registry, and messages
+// An in-memory stand-in for the network peer (see trysteroPeer.js): peers find each other by id in a shared registry, and messages
 // arrive asynchronously like over a real data channel.
 class Emitter {
   constructor() { this.handlers = {}; }

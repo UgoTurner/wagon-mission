@@ -126,6 +126,26 @@ export function passAmount(x, z) {
   if (z > -150 || z < PASS.end) return 0;
   return (1 - smoothstep(PASS_HALF, PASS_HALF + 16, Math.abs(x - passX(z)))) * smoothstep(-150, -162, z) * smoothstep(PASS.end, -262, z);
 }
+// Beyond the col, out of play: a track cut into the hills, into the dark forest of the next level. It
+// bends east so the view from the col ends on trees, not on the world's edge.
+export const trailX = (z) => passX(Math.max(z, -262)) + 0.012 * Math.max(0, -268 - z) ** 2;
+const trailFloor = (z) => 11.8 + 0.12 * Math.max(0, -262 - z);
+function trailAmount(x, z) {
+  if (z > -255) return 0;
+  return (1 - smoothstep(4, 13, Math.abs(x - trailX(z)))) * smoothstep(-255, -264, z);
+}
+// The dark forest's ground in [0, 1], for the terrain tint.
+export function darkWoods(x, z) {
+  return smoothstep(-256, -272, z + noise2(x * 0.08, z * 0.08) * 5) * (1 - smoothstep(35, 60, Math.abs(x - trailX(z))));
+}
+
+// The valley sides and the track's banks in [0, 1]: rock, up from a few metres off the floor.
+export function cragAmount(x, z) {
+  if (z > -158) return 0;
+  const d = Math.abs(x - (z > -255 ? passX(z) : trailX(z)));
+  return smoothstep(-158, -172, z) * smoothstep(PASS_HALF + 2, PASS_HALF + 10, d) * (1 - smoothstep(PASS_HALF + 45, PASS_HALF + 75, d));
+}
+
 // The stony stretch, along z.
 const rockyStretch = (z) => smoothstep(PASS.rocksFrom + 6, PASS.rocksFrom, z) * smoothstep(PASS.rocksTo - 8, PASS.rocksTo + 4, z);
 // How rough the ground is under a wheel, in [0, 1]: the stones slow the wagon down.
@@ -154,6 +174,12 @@ export function rockyGround(x, z) {
 // Darkness in [0, 1]: rises along the valley from the start of the stones to the col, 0 outside the pass.
 export function gloomAt(x, z) {
   return passAmount(x, z) * smoothstep(PASS.rocksFrom, PASS.col + 5, z);
+}
+// How dark the view gets, in [0, 1]: the same rise towards the dark woods, but over the whole width of
+// the play area, so climbing a valley wall does not bring the daylight back.
+export function shadeAt(x, z) {
+  if (z > -150) return 0;
+  return (1 - smoothstep(PASS_HALF + 14, PASS_HALF + 30, Math.abs(x - passX(z)))) * smoothstep(-155, PASS.col, z);
 }
 
 // Inside the play area: the round valley, plus the way north to the col.
@@ -252,6 +278,15 @@ function landHeight(x, z, d) {
   }
   const a = passAmount(x, z);
   if (a > 0) h += (passFloor(z) + 0.1 * rockyStretch(z) * noise.noise(x * 0.35 + 11, z * 0.35) - h) * a;
+  const t = trailAmount(x, z);
+  if (t > 0) h = Math.min(h, h + (trailFloor(z) - h) * t);
+  const w = cragAmount(x, z);
+  if (w > 0) {
+    // Rock walls, not earth banks: ridges and gullies down the slope, and ledges in steps of 4 m.
+    h += w * 2.6 * (1 - Math.abs(noise.noise(x * 0.11 + 5, z * 0.045)) * 2);
+    const f = h / 4, ledge = (Math.floor(f) + smoothstep(0.3, 0.7, f - Math.floor(f))) * 4;
+    h += (ledge - h) * w * 0.6;
+  }
   return h;
 }
 

@@ -35,6 +35,7 @@ test('start is refused when it cannot be done', () => {
     ['far from the wagon', (s) => { s.a.x = 9; }, 'tyre'],
     ['dead', (s) => s.dead.add('a'), 'tyre'],
     ['already at the maximum', (s) => { s.wagon.state.upgrades.tyre = 4; }, 'tyre'],
+    ['headlight already fitted, for good', (s) => { ['bulb', 'flashlight', 'battery'].forEach((k) => s.bag.add(k, 1)); s.wagon.state.upgrades.headlight = 1; }, 'headlight'],
     ['already crafting', (s) => s.workshop.start('a', 'tyre'), 'tyre'],
     ['gone from the game', (s) => s.actors.delete('a'), 'tyre'],
   ]) {
@@ -78,15 +79,15 @@ test('a refused press says why to the one who pressed, as the host saw it', () =
   for (const [name, arrange, why] of [
     ['far from the wagon', (s) => { s.a.x = 9; }, 'far'],
     ['materials gone', (s) => s.bag.take('nails', 3), 'taken'],
-    ['a teammate made the last one', (s) => { s.wagon.state.upgrades.tyre = 4; }, 'taken'],
+    ['a teammate made the last one: it is off the list', (s) => { s.wagon.state.upgrades.tyre = 4; }, undefined],
     ['gone from the game', (s) => s.actors.delete('a'), null],
     ['dead', (s) => s.dead.add('a'), null],
   ]) {
     const s = setup({ nails: 4, strips: 2 });
     arrange(s);
     s.workshop.start('a', 'tyre');
-    assert.equal(s.workshop.offers('a')[0].failed, why, name);
-    if (!why) assert.deepEqual(s.workshop.snapshot().failed, [], name);
+    assert.equal(s.workshop.offers('a').find((o) => o.id === 'tyre')?.failed, why, name);
+    if (why === null) assert.deepEqual(s.workshop.snapshot().failed, [], name);
   }
 });
 
@@ -99,8 +100,12 @@ test('jobs under way count towards the maximum', () => {
 test('offers describe each upgrade for the screen', () => {
   const { workshop } = setup({ nails: 3, strips: 0, tyre: 2 });
   assert.deepEqual(workshop.offers('a'), [{
-    id: 'tyre', name: 'Pneus', done: 'posés', level: 2, max: 4,
+    id: 'tyre', name: 'Tires', done: 'fitted', level: 2, max: 4,
     cost: [{ kind: 'nails', name: 'Clous', need: 2, have: 3 }, { kind: 'strips', name: 'Caoutchouc', need: 1, have: 0 }],
+    canMake: false, progress: null, others: [], failed: null,
+  }, {
+    id: 'headlight', name: 'Headlight', done: 'installed', level: 0, max: 1,
+    cost: [{ kind: 'bulb', name: 'Ampoule', need: 1, have: 0 }, { kind: 'flashlight', name: 'Vieille lampe torche', need: 1, have: 0 }, { kind: 'battery', name: 'Batterie', need: 1, have: 0 }],
     canMake: false, progress: null, others: [], failed: null,
   }]);
 });
@@ -121,4 +126,9 @@ test('a guest shows the host\'s jobs from the snapshot and never runs them', () 
   host.workshop.start('a', 'tyre');
   guest.workshop.applySnapshot(host.workshop.snapshot());
   assert.equal(guest.workshop.offers('a')[0].failed, 'far');
+});
+
+test('a finished upgrade leaves the workshop list', () => {
+  const { workshop } = setup({ tyre: 4 });
+  assert.deepEqual(workshop.offers('a').map((o) => o.id), ['headlight']);
 });

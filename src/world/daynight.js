@@ -43,8 +43,29 @@ function sample(h) {
   return out;
 }
 
-// Sun height the gloom pulls the looks towards.
-const NIGHT_Y = -0.35;
+// The pass's shade: grey, cold and misty under the cliffs and the trees. The gloom heads there
+// straight, not through the sunset's oranges on its way to night.
+const SHADE = {
+  fog: new THREE.Color('#3b4146'), light: new THREE.Color('#b4bcc6'), hemiSky: new THREE.Color('#5a646e'), hemiGround: new THREE.Color('#1c1e19'),
+  cloud: new THREE.Color('#2e3238'), day: new THREE.Color(0.45, 0.47, 0.52),
+  lightI: 0.7, hemiI: 0.65, env: 0.12, cloudI: 0.35, glow: 0.7, fogNear: 10, fogFar: 140,
+};
+// Brightness and distances shrink by ratios (as the eye sees it), colours mix.
+const RATIO_KEYS = ['lightI', 'hemiI', 'env', 'fogNear', 'fogFar'];
+const shadeTo = {};
+function shade(look, gloom) {
+  if (gloom <= 0) return look;
+  // At night the shade is just night.
+  const night = KEYS[0], k = look.glow;
+  for (const n of ['fog', 'light', 'hemiSky', 'hemiGround', 'cloud', 'day']) look[n].lerp((shadeTo[n] ??= new THREE.Color()).lerpColors(SHADE[n], night[n], k), gloom);
+  for (const n of NUM_KEYS) {
+    const to = THREE.MathUtils.lerp(SHADE[n], night[n], k);
+    look[n] = RATIO_KEYS.includes(n) && look[n] > 0 && to > 0 ? look[n] * (to / look[n]) ** gloom : THREE.MathUtils.lerp(look[n], to, gloom);
+  }
+  return look;
+}
+// Seconds for the shown gloom to catch up with where the player stands.
+const GLOOM_EASE = 1.5;
 
 // The pass's gloom turns the sky to a storm, not to night: the clock may say noon there.
 const STORM = { zenith: new THREE.Color('#16181d'), mid: new THREE.Color('#23262c'), horizon: new THREE.Color('#30333a') };
@@ -56,7 +77,7 @@ const POLLEN_DAY = new THREE.Color('#ffe08a'), POLLEN_NIGHT = new THREE.Color('#
 // lantern comes on.
 export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, uniforms, pollen, butterflies, lantern, fastForward = false }) {
   let time = 0.36; // late morning
-  let nightGlow = 0, skyGlow = 0;
+  let nightGlow = 0, skyGlow = 0, shown = 0;
   let fast = false;
   const lightDir = new THREE.Vector3();
   const moonDir = new THREE.Vector3();
@@ -93,10 +114,11 @@ export function createDayNight({ scene, sunDir, sun, hemi, sky, clouds, river, u
     // The real sky first (sample() fills one shared object): stars and aurora only when it is night.
     const real = sample(sunDir.y);
     skyGlow = real.glow;
-    const storm = gloom * (1 - real.glow);
+    shown += (gloom - shown) * (1 - Math.exp(-dt / GLOOM_EASE));
+    const storm = shown * (1 - real.glow);
     for (const n of ['zenith', 'mid', 'horizon']) skyU[`u${n[0].toUpperCase()}${n.slice(1)}`].value.copy(real[n]).lerp(STORM[n], storm);
     skyU.uNight.value = real.glow;
-    const look = sample(Math.min(sunDir.y, THREE.MathUtils.lerp(sunDir.y, NIGHT_Y, gloom)));
+    const look = shade(real, shown);
 
     // The key light is the sun by day and the moon by night; it never dips below a low angle so
     // shadows stay sensible.

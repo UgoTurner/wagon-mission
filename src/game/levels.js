@@ -4,7 +4,7 @@ import { createSplash } from '../fauna/fish.js';
 // Levels: each starts where the wagon stands at the previous finish. A level's flag only appears once
 // the level before is done. The clock starts when the wagon first moves.
 // levels: [{ def, goal, start }], def from src/levels; items: what the levels' enter() hooks act on.
-export function createLevels({ scene, levels, wagon, player, bot, items, cheerers, health, checkpoint, workshop }) {
+export function createLevels({ scene, levels, wagon, player, bot, items, cheerers, health, checkpoint, workshop, onStart }) {
   let index = 0;
   checkpoint?.enter(index);
   const run = { time: 0, started: false, done: false, advanceIn: 0, toGoal: Infinity };
@@ -34,11 +34,11 @@ export function createLevels({ scene, levels, wagon, player, bot, items, cheerer
     levels[i].def.enter?.(items, { restart });
     splashed = false;
     if (moveWagon) toStart();
+    onStart?.(i);
   }
 
-  // Wagon to the level start; the farmers just behind it.
-  function toStart() {
-    const s = levels[index].start;
+  // Wagon to the level start (or to where the level puts it after a fall); the farmers just behind it.
+  function toStart(s = levels[index].start) {
     wagon.teleport(s.x, s.z, s.yaw);
     const bx = s.x - Math.sin(s.yaw) * 2.6, bz = s.z - Math.cos(s.yaw) * 2.6;
     player.spawn(bx + Math.cos(s.yaw) * 0.8, bz - Math.sin(s.yaw) * 0.8, s.x, s.z, true);
@@ -49,11 +49,12 @@ export function createLevels({ scene, levels, wagon, player, bot, items, cheerer
   let remote = false;
   function update(dt) {
     splash.update(dt);
-    // Into the river: a splash as it hits the water, then the wagon back to the start of the level.
-    // Nothing else is undone (items, bridge work, the clock): the route to do again is the price of the fall.
+    // Into the river: a splash as it hits the water, then the wagon back on the bank (the start of the
+    // level unless it names a spot). Nothing else is undone (items, bridge work, the clock): the way to
+    // do again is the price of the fall.
     if (wagon.falling) {
       if (!splashed && wagon.fallTime > 0.3) { splashed = true; splash.burst(wagon.root.position.x, wagon.root.position.z); }
-      if (!remote && wagon.fallTime > 2.8) { splashed = false; toStart(); }
+      if (!remote && wagon.fallTime > 2.8) { splashed = false; toStart(levels[index].afterFall); }
     } else if (remote) splashed = false;
     const current = levels[index].goal;
     for (const l of levels) if (l.goal !== current) l.goal.update(dt, wagon.root.position);
@@ -93,6 +94,7 @@ export function createLevels({ scene, levels, wagon, player, bot, items, cheerer
     get current() { return levels[index].goal; },
     get def() { return levels[index].def; },
     get last() { return index === levels.length - 1; },
+    get fallsToBank() { return !!levels[index].def.afterFall; },
     get count() { return levels.length; },
   };
   return api;
